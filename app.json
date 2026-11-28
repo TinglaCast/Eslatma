@@ -14,6 +14,7 @@
         "VIBRATE"
       ]
     },
-    "plugins": ["expo-notifications"]
+    "plugins": ["expo-notifications"],
+    "extra": { "eas": { "projectId": "27030704-f442-4b1d-8964-fcd9120cafe3" } }
   }
 }
