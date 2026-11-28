@@ -1,0 +1,19 @@
+{
+  "expo": {
+    "name": "Zikr Eslatma",
+    "slug": "zikr-eslatma",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "android": {
+      "package": "uz.zikreslatma.app",
+      "permissions": [
+        "POST_NOTIFICATIONS",
+        "SCHEDULE_EXACT_ALARM",
+        "RECEIVE_BOOT_COMPLETED",
+        "VIBRATE"
+      ]
+    },
+    "plugins": ["expo-notifications"]
+  }
+}
