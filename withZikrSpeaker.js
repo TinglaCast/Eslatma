@@ -1,55 +1,98 @@
-// Eslatma: ovoz bilan o'qish uchun Android kodi (Expo config plugin).
-// Bu fayl build paytida avtomatik ishlaydi. Uni o'zgartirish shart emas.
-const { withDangerousMod, withMainApplication, withAndroidManifest } = require('expo/config-plugins');
 const fs = require('fs');
 const path = require('path');
+const { withAndroidManifest, withDangerousMod, withMainApplication } = require('expo/config-plugins');
 
-const PKG = 'uz.zikreslatma.app';
+const FILES = {};
 
-const FILES = {
-  ZikrAlarmReceiver: `package uz.zikreslatma.app
+FILES.ZikrNotify = String.raw`package __PKG__
 
-import android.content.BroadcastReceiver
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import androidx.core.content.ContextCompat
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import org.json.JSONObject
+import java.util.Locale
 
-class ZikrAlarmReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) {
-        val svc = Intent(context, ZikrSpeakService::class.java)
-        val extras = intent.extras
-        if (extras != null) {
-            svc.putExtras(extras)
-        }
-        try {
-            ContextCompat.startForegroundService(context, svc)
-        } catch (e: Exception) {
-            ZikrSpeakService.postPlain(
-                context,
-                intent.getIntExtra("id", 1000),
-                intent.getStringExtra("title") ?: "Eslatma",
-                intent.getStringExtra("body") ?: ""
-            )
+object ZikrNotify {
+    fun localeOf(l: String): Locale {
+        return when (l) {
+            "uz" -> Locale("uz", "UZ")
+            "ar" -> Locale("ar")
+            "ru" -> Locale("ru", "RU")
+            else -> Locale.ENGLISH
         }
     }
-}
-`,
-  ZikrBootReceiver: `package uz.zikreslatma.app
 
-import android.content.BroadcastReceiver
-import android.content.Context
-import android.content.Intent
+    fun ensureChannels(ctx: Context) {
+        if (Build.VERSION.SDK_INT < 26) return
+        val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val a = NotificationChannel("zikr_alarm", "Uyg'otgich", NotificationManager.IMPORTANCE_HIGH)
+        a.setSound(null, null)
+        a.enableVibration(false)
+        nm.createNotificationChannel(a)
+        val m = NotificationChannel("zikr_mute", "Eslatma (ovozli o'qish)", NotificationManager.IMPORTANCE_DEFAULT)
+        m.setSound(null, null)
+        m.enableVibration(true)
+        nm.createNotificationChannel(m)
+        val s = NotificationChannel("zikr_sound", "Eslatma", NotificationManager.IMPORTANCE_DEFAULT)
+        nm.createNotificationChannel(s)
+    }
 
-class ZikrBootReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) {
-        try {
-            ZikrScheduler.rescheduleFromPrefs(context)
-        } catch (e: Exception) {
+    private fun actionPi(ctx: Context, action: String, item: String, nid: Int, code: Int): PendingIntent {
+        val i = Intent(ctx, ZikrAlarmReceiver::class.java)
+        i.setAction(action)
+        i.putExtra("item", item)
+        i.putExtra("nid", nid)
+        return PendingIntent.getBroadcast(ctx, code, i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+    }
+
+    fun build(ctx: Context, o: JSONObject, nid: Int): Notification {
+        ensureChannels(ctx)
+        val kind = o.optString("kind")
+        val speak = o.optBoolean("speak")
+        val ch = if (kind == "alarm") "zikr_alarm" else if (speak) "zikr_mute" else "zikr_sound"
+        var icon = ctx.resources.getIdentifier("notification_icon", "drawable", ctx.packageName)
+        if (icon == 0) icon = ctx.applicationInfo.icon
+        val launch = ctx.packageManager.getLaunchIntentForPackage(ctx.packageName) ?: Intent()
+        val content = PendingIntent.getActivity(ctx, 0, launch, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val title = o.optString("title")
+        val body = o.optString("body")
+        val b = NotificationCompat.Builder(ctx, ch)
+            .setSmallIcon(icon)
+            .setColor(0xFFD4AF37.toInt())
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setContentIntent(content)
+            .setWhen(o.optLong("t"))
+            .setShowWhen(true)
+        if (kind == "alarm") {
+            val json = o.toString()
+            b.setPriority(NotificationCompat.PRIORITY_HIGH)
+            b.setCategory(NotificationCompat.CATEGORY_ALARM)
+            b.setAutoCancel(false)
+            b.addAction(0, o.optString("stopLabel", "Stop"), actionPi(ctx, "ZIKR_STOP", json, nid, nid * 3 + 1))
+            b.addAction(0, o.optString("snoozeLabel", "5 min"), actionPi(ctx, "ZIKR_SNOOZE", json, nid, nid * 3 + 2))
+            b.setDeleteIntent(actionPi(ctx, "ZIKR_STOP", json, nid, nid * 3 + 1))
+        } else {
+            b.setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            b.setCategory(NotificationCompat.CATEGORY_REMINDER)
+            b.setAutoCancel(true)
         }
+        return b.build()
+    }
+
+    fun nidOf(o: JSONObject): Int {
+        return ((o.optLong("t") / 1000L) % 100000L).toInt() + 100
     }
 }
-`,
-  ZikrScheduler: `package uz.zikreslatma.app
+`;
+
+FILES.ZikrScheduler = String.raw`package __PKG__
 
 import android.app.AlarmManager
 import android.app.PendingIntent
@@ -57,432 +100,490 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import org.json.JSONArray
-import org.json.JSONObject
 
 object ZikrScheduler {
-    private const val PREFS = "zikr_prefs"
-    private const val KEY_ITEMS = "items"
-    private const val KEY_COUNT = "count"
-    private const val ACTION = "uz.zikreslatma.app.ZIKR_ALARM"
-    private const val BASE = 1000
+    private const val PREFS = "zikr_sched"
+    private const val KEY = "items"
 
-    private fun alarmManager(context: Context): AlarmManager {
-        return context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+    fun load(ctx: Context): JSONArray {
+        val s = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, "[]") ?: "[]"
+        return try { JSONArray(s) } catch (e: Exception) { JSONArray() }
     }
 
-    private fun pending(context: Context, index: Int, item: JSONObject): PendingIntent {
-        val intent = Intent(context, ZikrAlarmReceiver::class.java)
-        intent.action = ACTION
-        intent.putExtra("id", BASE + index)
-        intent.putExtra("title", item.optString("title", "Eslatma"))
-        intent.putExtra("body", item.optString("body", ""))
-        intent.putExtra("lang", item.optString("lang", "uz"))
-        intent.putExtra("repeat", item.optInt("repeat", 1))
-        intent.putExtra("speak", item.optBoolean("speak", true))
-        return PendingIntent.getBroadcast(
-            context,
-            BASE + index,
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
+    fun save(ctx: Context, json: String) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, json).apply()
     }
 
-    private fun cancelStored(context: Context) {
-        val sp = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val count = sp.getInt(KEY_COUNT, 0)
-        val am = alarmManager(context)
-        for (i in 0 until count) {
-            val intent = Intent(context, ZikrAlarmReceiver::class.java)
-            intent.action = ACTION
-            val pi = PendingIntent.getBroadcast(
-                context,
-                BASE + i,
-                intent,
-                PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
-            )
-            if (pi != null) {
-                am.cancel(pi)
-                pi.cancel()
+    fun canExact(ctx: Context): Boolean {
+        if (Build.VERSION.SDK_INT < 31) return true
+        val am = ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        return am.canScheduleExactAlarms()
+    }
+
+    private fun firePi(ctx: Context): PendingIntent {
+        val i = Intent(ctx, ZikrAlarmReceiver::class.java)
+        i.setAction("ZIKR_FIRE")
+        return PendingIntent.getBroadcast(ctx, 7001, i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+    }
+
+    private fun showPi(ctx: Context): PendingIntent {
+        val launch = ctx.packageManager.getLaunchIntentForPackage(ctx.packageName) ?: Intent()
+        return PendingIntent.getActivity(ctx, 7002, launch, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+    }
+
+    fun scheduleAll(ctx: Context, json: String) {
+        val now = System.currentTimeMillis()
+        val out = JSONArray(json)
+        val old = load(ctx)
+        for (i in 0 until old.length()) {
+            val o = old.optJSONObject(i) ?: continue
+            if (o.optBoolean("snooze") && o.optLong("t") > now) out.put(o)
+        }
+        save(ctx, out.toString())
+        scheduleNext(ctx)
+    }
+
+    fun cancelAll(ctx: Context) {
+        save(ctx, "[]")
+        val am = ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        am.cancel(firePi(ctx))
+    }
+
+    fun scheduleNext(ctx: Context) {
+        val am = ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val pi = firePi(ctx)
+        val arr = load(ctx)
+        val now = System.currentTimeMillis()
+        var best = Long.MAX_VALUE
+        var isAlarm = false
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val t = o.optLong("t")
+            if (t < now - 120000L) continue
+            val alarm = o.optString("kind") == "alarm"
+            if (t < best) {
+                best = t
+                isAlarm = alarm
+            } else if (t == best && alarm) {
+                isAlarm = true
+            }
+        }
+        am.cancel(pi)
+        if (best == Long.MAX_VALUE) return
+        val trigger = if (best < now + 1000L) now + 1000L else best
+        try {
+            if (isAlarm) {
+                am.setAlarmClock(AlarmManager.AlarmClockInfo(trigger, showPi(ctx)), pi)
+            } else if (canExact(ctx)) {
+                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, trigger, pi)
+            } else {
+                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, trigger, pi)
+            }
+        } catch (e: SecurityException) {
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, trigger, pi)
+        }
+    }
+}
+`;
+
+FILES.ZikrAlarmReceiver = String.raw`package __PKG__
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import org.json.JSONArray
+import org.json.JSONObject
+
+class ZikrAlarmReceiver : BroadcastReceiver() {
+    override fun onReceive(ctx: Context, intent: Intent?) {
+        val action = intent?.action ?: return
+        if (action == "ZIKR_FIRE") {
+            fire(ctx)
+        } else if (action == "ZIKR_STOP") {
+            stop(ctx, intent!!.getIntExtra("nid", 0))
+        } else if (action == "ZIKR_SNOOZE") {
+            val nid = intent!!.getIntExtra("nid", 0)
+            stop(ctx, nid)
+            val s = intent.getStringExtra("item")
+            if (s != null) {
+                try {
+                    val o = JSONObject(s)
+                    o.put("t", System.currentTimeMillis() + 300000L)
+                    o.put("snooze", true)
+                    val arr = ZikrScheduler.load(ctx)
+                    arr.put(o)
+                    ZikrScheduler.save(ctx, arr.toString())
+                    ZikrScheduler.scheduleNext(ctx)
+                } catch (e: Exception) {
+                }
             }
         }
     }
 
-    fun cancelAll(context: Context) {
-        cancelStored(context)
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit()
-            .remove(KEY_ITEMS)
-            .putInt(KEY_COUNT, 0)
-            .apply()
+    private fun stop(ctx: Context, nid: Int) {
+        try { ctx.stopService(Intent(ctx, ZikrSpeakService::class.java)) } catch (e: Exception) {}
+        try { NotificationManagerCompat.from(ctx).cancel(nid) } catch (e: Exception) {}
     }
 
-    fun scheduleAll(context: Context, items: JSONArray) {
-        cancelStored(context)
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit()
-            .putString(KEY_ITEMS, items.toString())
-            .putInt(KEY_COUNT, items.length())
-            .apply()
-        arm(context, items)
-    }
-
-    fun rescheduleFromPrefs(context: Context) {
-        val sp = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val raw = sp.getString(KEY_ITEMS, null) ?: return
-        arm(context, JSONArray(raw))
-    }
-
-    private fun arm(context: Context, items: JSONArray) {
-        val am = alarmManager(context)
+    private fun fire(ctx: Context) {
         val now = System.currentTimeMillis()
-        val canExact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || am.canScheduleExactAlarms()
-        for (i in 0 until items.length()) {
-            val item = items.optJSONObject(i) ?: continue
-            val t = item.optLong("t", 0L)
-            if (t <= now) continue
-            val pi = pending(context, i, item)
+        val arr = ZikrScheduler.load(ctx)
+        val keep = JSONArray()
+        val due = ArrayList<JSONObject>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val t = o.optLong("t")
+            if (t <= now + 1500L) {
+                if (t >= now - 120000L) due.add(o)
+            } else {
+                keep.put(o)
+            }
+        }
+        ZikrScheduler.save(ctx, keep.toString())
+        ZikrScheduler.scheduleNext(ctx)
+        for (o in due) {
+            val nid = ZikrNotify.nidOf(o)
             try {
-                if (canExact) {
-                    am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, t, pi)
-                } else {
-                    am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, t, pi)
+                val si = Intent(ctx, ZikrSpeakService::class.java)
+                si.putExtra("item", o.toString())
+                si.putExtra("nid", nid)
+                ContextCompat.startForegroundService(ctx, si)
+            } catch (e: Exception) {
+                try {
+                    NotificationManagerCompat.from(ctx).notify(nid, ZikrNotify.build(ctx, o, nid))
+                } catch (e2: Exception) {
                 }
-            } catch (e: SecurityException) {
-                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, t, pi)
             }
         }
     }
 }
-`,
-  ZikrSpeakService: `package uz.zikreslatma.app
+`;
 
-import android.app.Notification
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.app.PendingIntent
+FILES.ZikrBootReceiver = String.raw`package __PKG__
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+
+class ZikrBootReceiver : BroadcastReceiver() {
+    override fun onReceive(ctx: Context, intent: Intent?) {
+        try {
+            ZikrScheduler.scheduleNext(ctx)
+        } catch (e: Exception) {
+        }
+    }
+}
+`;
+
+FILES.ZikrSpeakService = String.raw`package __PKG__
+
 import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
+import android.media.MediaPlayer
 import android.media.RingtoneManager
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
-import android.os.PowerManager
+import android.os.VibrationEffect
+import android.os.Vibrator
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
-import androidx.core.app.NotificationCompat
-import androidx.core.content.ContextCompat
-import java.util.Locale
+import androidx.core.app.NotificationManagerCompat
+import org.json.JSONObject
 
 class ZikrSpeakService : Service(), TextToSpeech.OnInitListener {
-
-    private class Job(val text: String, val lang: String, val repeat: Int, val uid: String)
-
-    companion object {
-        const val CHANNEL_ID = "zikr_voice"
-        const val SERVICE_CHANNEL_ID = "zikr_voice_service"
-        private const val FG_ID = 7001
-
-        fun ensureChannels(context: Context) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-                val main = NotificationChannel(CHANNEL_ID, "Eslatma", NotificationManager.IMPORTANCE_HIGH)
-                main.setSound(null, null)
-                main.enableVibration(true)
-                nm.createNotificationChannel(main)
-                val svc = NotificationChannel(SERVICE_CHANNEL_ID, "Ovoz", NotificationManager.IMPORTANCE_LOW)
-                svc.setSound(null, null)
-                nm.createNotificationChannel(svc)
-            }
-        }
-
-        fun smallIcon(context: Context): Int {
-            val id = context.resources.getIdentifier("notification_icon", "drawable", context.packageName)
-            return if (id != 0) id else context.applicationInfo.icon
-        }
-
-        fun zikrNotification(context: Context, title: String, body: String): Notification {
-            val b = NotificationCompat.Builder(context, CHANNEL_ID)
-                .setSmallIcon(smallIcon(context))
-                .setContentTitle(title)
-                .setContentText(body)
-                .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-                .setPriority(NotificationCompat.PRIORITY_HIGH)
-                .setCategory(NotificationCompat.CATEGORY_REMINDER)
-                .setAutoCancel(true)
-            val launch = context.packageManager.getLaunchIntentForPackage(context.packageName)
-            if (launch != null) {
-                val pi = PendingIntent.getActivity(
-                    context,
-                    0,
-                    launch,
-                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-                )
-                b.setContentIntent(pi)
-            }
-            val colorId = context.resources.getIdentifier("notification_icon_color", "color", context.packageName)
-            if (colorId != 0) {
-                b.setColor(ContextCompat.getColor(context, colorId))
-            }
-            return b.build()
-        }
-
-        fun playDefaultSound(context: Context) {
-            try {
-                val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-                val r = RingtoneManager.getRingtone(context, uri)
-                if (r != null) r.play()
-            } catch (e: Exception) {
-            }
-        }
-
-        fun postPlain(context: Context, id: Int, title: String, body: String) {
-            try {
-                ensureChannels(context)
-                val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-                nm.notify(id, zikrNotification(context, title, body))
-                playDefaultSound(context)
-            } catch (e: Exception) {
-            }
-        }
-
-        fun localeFor(lang: String): Locale {
-            return when (lang) {
-                "uz" -> Locale("uz", "UZ")
-                "ar" -> Locale("ar")
-                "ru" -> Locale("ru", "RU")
-                else -> Locale.US
-            }
-        }
-    }
-
     private var tts: TextToSpeech? = null
-    private var initDone = false
     private var ttsReady = false
-    private val queue = mutableListOf<Job>()
-    private var current: Job? = null
-    private var lastUid: String? = null
-    private val handler = Handler(Looper.getMainLooper())
-    private var watchdog: Runnable? = null
-    private var wakeLock: PowerManager.WakeLock? = null
+    private val waiting = ArrayList<JSONObject>()
+    private val lastIds = HashSet<String>()
+    private var player: MediaPlayer? = null
+    private var fg = false
+    private var active = 0
     private var counter = 0
+    private val handler = Handler(Looper.getMainLooper())
+    private val ringStop = Runnable { stopRing(); release() }
 
-    override fun onBind(intent: Intent?): IBinder? {
-        return null
-    }
-
-    override fun onCreate() {
-        super.onCreate()
-        ensureChannels(this)
-        try {
-            val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
-            val wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "eslatma:speak")
-            wl.acquire(10 * 60 * 1000L)
-            wakeLock = wl
-        } catch (e: Exception) {
-        }
-    }
-
-    private fun goForeground() {
-        val n = NotificationCompat.Builder(this, SERVICE_CHANNEL_ID)
-            .setSmallIcon(smallIcon(this))
-            .setContentTitle("Eslatma")
-            .setContentText("...")
-            .setPriority(NotificationCompat.PRIORITY_LOW)
-            .setOngoing(true)
-            .build()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(FG_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
-        } else {
-            startForeground(FG_ID, n)
-        }
-    }
+    override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val json = intent?.getStringExtra("item")
+        if (json == null) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        val o = try { JSONObject(json) } catch (e: Exception) { stopSelf(); return START_NOT_STICKY }
+        val nid = intent?.getIntExtra("nid", 1000) ?: 1000
+        val n = ZikrNotify.build(this, o, nid)
         try {
-            goForeground()
-        } catch (e: Exception) {
-        }
-        if (intent == null) {
-            finishService()
-            return START_NOT_STICKY
-        }
-        val id = intent.getIntExtra("id", 1000)
-        val title = intent.getStringExtra("title") ?: "Eslatma"
-        val body = intent.getStringExtra("body") ?: ""
-        val lang = intent.getStringExtra("lang") ?: "uz"
-        val repeat = intent.getIntExtra("repeat", 1).coerceIn(1, 100)
-        val speak = intent.getBooleanExtra("speak", true)
-        val notify = intent.getBooleanExtra("notify", true)
-
-        if (notify) {
-            try {
-                val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-                nm.notify(id, zikrNotification(this, title, body))
-            } catch (e: Exception) {
+            if (!fg) {
+                if (Build.VERSION.SDK_INT >= 29) {
+                    startForeground(nid, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+                } else {
+                    startForeground(nid, n)
+                }
+                fg = true
+            } else {
+                NotificationManagerCompat.from(this).notify(nid, n)
             }
+        } catch (e: Exception) {
+            try { NotificationManagerCompat.from(this).notify(nid, n) } catch (e2: Exception) {}
         }
-
-        if (!speak || body.isEmpty()) {
-            if (notify) playDefaultSound(this)
-            maybeFinishSoon(1500L)
-            return START_NOT_STICKY
+        if (o.optString("kind") == "alarm") {
+            active++
+            ring()
+            handler.postDelayed(ringStop, 60000L)
         }
-
-        counter++
-        queue.add(Job(body, lang, repeat, "z" + id + "_" + counter))
-        if (tts == null) {
-            tts = TextToSpeech(applicationContext, this)
-        } else if (initDone) {
-            startNext()
+        val text = o.optString("speech", o.optString("body"))
+        if (o.optBoolean("speak") && text.isNotBlank()) {
+            active++
+            if (tts == null) tts = TextToSpeech(this, this)
+            if (ttsReady) doSpeak(o) else waiting.add(o)
         }
+        checkDone()
         return START_NOT_STICKY
     }
 
     override fun onInit(status: Int) {
-        handler.post { handleInit(status) }
-    }
-
-    private fun handleInit(status: Int) {
-        initDone = true
-        val t = tts
-        if (status == TextToSpeech.SUCCESS && t != null) {
+        if (status == TextToSpeech.SUCCESS) {
             ttsReady = true
-            try {
-                t.setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_MEDIA)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                        .build()
-                )
-            } catch (e: Exception) {
-            }
-            t.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                override fun onStart(utteranceId: String?) {
-                }
-
-                override fun onDone(utteranceId: String?) {
-                    handler.post { onUtteranceEnd(utteranceId) }
-                }
-
-                override fun onError(utteranceId: String?) {
-                    handler.post { onUtteranceEnd(utteranceId) }
-                }
+            tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                override fun onStart(id: String?) {}
+                override fun onDone(id: String?) { finishUtt(id) }
+                override fun onError(id: String?) { finishUtt(id) }
             })
+            val copy = ArrayList(waiting)
+            waiting.clear()
+            for (o in copy) doSpeak(o)
+        } else {
+            active -= waiting.size
+            waiting.clear()
+            checkDone()
         }
-        startNext()
     }
 
-    private fun onUtteranceEnd(id: String?) {
-        if (id != null && id == lastUid) {
-            jobFinished()
+    private fun finishUtt(id: String?) {
+        handler.post {
+            if (id != null && lastIds.remove(id)) release()
         }
     }
 
-    private fun startNext() {
-        if (current != null) return
-        if (queue.isEmpty()) {
-            maybeFinishSoon(800L)
+    private fun doSpeak(o: JSONObject) {
+        val t = tts ?: run { release(); return }
+        val r = t.setLanguage(ZikrNotify.localeOf(o.optString("lang")))
+        if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) {
+            release()
             return
         }
-        val job = queue.removeAt(0)
-        current = job
-        val t = tts
-        if (!ttsReady || t == null) {
-            playDefaultSound(this)
-            jobFinished()
-            return
+        t.setAudioAttributes(
+            AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                .build()
+        )
+        var rep = o.optInt("repeat", 1)
+        if (rep < 1) rep = 1
+        if (rep > 10) rep = 10
+        val text = o.optString("speech", o.optString("body"))
+        counter++
+        val base = "z" + counter + "_"
+        lastIds.add(base + rep)
+        for (i in 1..rep) {
+            t.speak(text, TextToSpeech.QUEUE_ADD, null, base + i)
         }
-        var res = TextToSpeech.LANG_NOT_SUPPORTED
+    }
+
+    private fun ring() {
         try {
-            res = t.setLanguage(localeFor(job.lang))
+            var uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+            if (uri == null) uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+            val mp = MediaPlayer()
+            mp.setDataSource(this, uri)
+            mp.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ALARM)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+            )
+            mp.isLooping = true
+            mp.prepare()
+            mp.start()
+            player = mp
         } catch (e: Exception) {
         }
-        if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
-            playDefaultSound(this)
-            jobFinished()
-            return
-        }
-        lastUid = job.uid + "_" + job.repeat
-        for (i in 1..job.repeat) {
-            t.speak(job.text, TextToSpeech.QUEUE_ADD, null, job.uid + "_" + i)
-            if (i < job.repeat) {
-                t.playSilentUtterance(600L, TextToSpeech.QUEUE_ADD, job.uid + "_s" + i)
-            }
-        }
-        val w = Runnable {
-            try {
-                tts?.stop()
-            } catch (e: Exception) {
-            }
-            jobFinished()
-        }
-        watchdog = w
-        handler.postDelayed(w, job.repeat * 12000L + 20000L)
-    }
-
-    private fun jobFinished() {
-        val w = watchdog
-        if (w != null) handler.removeCallbacks(w)
-        watchdog = null
-        lastUid = null
-        current = null
-        startNext()
-    }
-
-    private fun maybeFinishSoon(delayMs: Long) {
-        handler.postDelayed({
-            if (current == null && queue.isEmpty()) {
-                finishService()
-            }
-        }, delayMs)
-    }
-
-    private fun finishService() {
         try {
-            stopForeground(true)
+            val v = getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+            val pattern = longArrayOf(0, 600, 400)
+            if (Build.VERSION.SDK_INT >= 26) {
+                v.vibrate(VibrationEffect.createWaveform(pattern, 0))
+            } else {
+                v.vibrate(pattern, 0)
+            }
         } catch (e: Exception) {
         }
-        stopSelf()
+    }
+
+    private fun stopRing() {
+        try { player?.stop() } catch (e: Exception) {}
+        try { player?.release() } catch (e: Exception) {}
+        player = null
+        try { (getSystemService(Context.VIBRATOR_SERVICE) as Vibrator).cancel() } catch (e: Exception) {}
+    }
+
+    private fun release() {
+        active--
+        checkDone()
+    }
+
+    private fun checkDone() {
+        if (active <= 0 && fg) {
+            fg = false
+            try { stopForeground(Service.STOP_FOREGROUND_DETACH) } catch (e: Exception) {}
+            stopSelf()
+        } else if (active <= 0) {
+            stopSelf()
+        }
     }
 
     override fun onDestroy() {
-        handler.removeCallbacksAndMessages(null)
-        try {
-            tts?.stop()
-            tts?.shutdown()
-        } catch (e: Exception) {
-        }
+        handler.removeCallbacks(ringStop)
+        stopRing()
+        try { tts?.stop() } catch (e: Exception) {}
+        try { tts?.shutdown() } catch (e: Exception) {}
         tts = null
-        try {
-            val wl = wakeLock
-            if (wl != null && wl.isHeld) wl.release()
-        } catch (e: Exception) {
-        }
         super.onDestroy()
     }
 }
-`,
-  ZikrSpeakerModule: `package uz.zikreslatma.app
+`;
+
+FILES.ZikrSpeakerModule = String.raw`package __PKG__
 
 import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
 import android.speech.tts.TextToSpeech
-import androidx.core.content.ContextCompat
-import com.facebook.react.ReactPackage
 import com.facebook.react.bridge.Arguments
-import com.facebook.react.bridge.NativeModule
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
-import com.facebook.react.uimanager.ViewManager
-import org.json.JSONArray
-import java.util.Locale
 
-class ZikrPackage : ReactPackage {
+class ZikrSpeakerModule(private val rc: ReactApplicationContext) : ReactContextBaseJavaModule(rc) {
+    private var tts: TextToSpeech? = null
+
+    override fun getName(): String = "ZikrSpeaker"
+
+    @ReactMethod
+    fun scheduleAll(json: String, p: Promise) {
+        try {
+            ZikrScheduler.scheduleAll(rc, json)
+            p.resolve(true)
+        } catch (e: Exception) {
+            p.reject("ERR", e.message)
+        }
+    }
+
+    @ReactMethod
+    fun cancelAll(p: Promise) {
+        try {
+            ZikrScheduler.cancelAll(rc)
+            p.resolve(true)
+        } catch (e: Exception) {
+            p.reject("ERR", e.message)
+        }
+    }
+
+    @ReactMethod
+    fun canScheduleExact(p: Promise) {
+        p.resolve(ZikrScheduler.canExact(rc))
+    }
+
+    @ReactMethod
+    fun openExactSettings(p: Promise) {
+        try {
+            if (Build.VERSION.SDK_INT >= 31) {
+                val i = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:" + rc.packageName))
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                rc.startActivity(i)
+            }
+            p.resolve(true)
+        } catch (e: Exception) {
+            p.reject("ERR", e.message)
+        }
+    }
+
+    @ReactMethod
+    fun speakNow(text: String, lang: String, repeat: Int, p: Promise) {
+        try {
+            try { tts?.stop(); tts?.shutdown() } catch (e: Exception) {}
+            tts = TextToSpeech(rc) { status ->
+                val x = tts
+                if (status == TextToSpeech.SUCCESS && x != null) {
+                    val r = x.setLanguage(ZikrNotify.localeOf(lang))
+                    if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) {
+                        p.resolve(false)
+                    } else {
+                        var rep = repeat
+                        if (rep < 1) rep = 1
+                        if (rep > 10) rep = 10
+                        for (i in 1..rep) {
+                            x.speak(text, TextToSpeech.QUEUE_ADD, null, "t" + i)
+                        }
+                        p.resolve(true)
+                    }
+                } else {
+                    p.resolve(false)
+                }
+            }
+        } catch (e: Exception) {
+            p.resolve(false)
+        }
+    }
+
+    @ReactMethod
+    fun checkLanguages(p: Promise) {
+        try {
+            var t2: TextToSpeech? = null
+            t2 = TextToSpeech(rc) { status ->
+                val m = Arguments.createMap()
+                val x = t2
+                for (l in arrayOf("uz", "ar", "ru", "en")) {
+                    var ok = false
+                    if (status == TextToSpeech.SUCCESS && x != null) {
+                        val r = x.isLanguageAvailable(ZikrNotify.localeOf(l))
+                        ok = r >= TextToSpeech.LANG_AVAILABLE
+                    }
+                    m.putBoolean(l, ok)
+                }
+                try { x?.shutdown() } catch (e: Exception) {}
+                p.resolve(m)
+            }
+        } catch (e: Exception) {
+            val m = Arguments.createMap()
+            m.putBoolean("uz", false)
+            m.putBoolean("ar", false)
+            m.putBoolean("ru", false)
+            m.putBoolean("en", false)
+            p.resolve(m)
+        }
+    }
+}
+`;
+
+FILES.ZikrSpeakerPackage = String.raw`package __PKG__
+
+import com.facebook.react.ReactPackage
+import com.facebook.react.bridge.NativeModule
+import com.facebook.react.bridge.ReactApplicationContext
+import com.facebook.react.uimanager.ViewManager
+
+class ZikrSpeakerPackage : ReactPackage {
     override fun createNativeModules(reactContext: ReactApplicationContext): List<NativeModule> {
         return listOf(ZikrSpeakerModule(reactContext))
     }
@@ -491,164 +592,68 @@ class ZikrPackage : ReactPackage {
         return emptyList()
     }
 }
+`;
 
-class ZikrSpeakerModule(private val appContext: ReactApplicationContext) :
-    ReactContextBaseJavaModule(appContext) {
-
-    override fun getName(): String {
-        return "ZikrSpeaker"
-    }
-
-    @ReactMethod
-    fun scheduleAll(json: String, promise: Promise) {
-        try {
-            ZikrScheduler.scheduleAll(appContext, JSONArray(json))
-            promise.resolve(true)
-        } catch (e: Exception) {
-            promise.reject("E_SCHEDULE", e.message, e)
-        }
-    }
-
-    @ReactMethod
-    fun cancelAll(promise: Promise) {
-        try {
-            ZikrScheduler.cancelAll(appContext)
-            promise.resolve(true)
-        } catch (e: Exception) {
-            promise.reject("E_CANCEL", e.message, e)
-        }
-    }
-
-    @ReactMethod
-    fun speakNow(text: String, lang: String, repeat: Int, promise: Promise) {
-        try {
-            val i = Intent(appContext, ZikrSpeakService::class.java)
-            i.putExtra("id", 99999)
-            i.putExtra("title", "")
-            i.putExtra("body", text)
-            i.putExtra("lang", lang)
-            i.putExtra("repeat", repeat)
-            i.putExtra("speak", true)
-            i.putExtra("notify", false)
-            ContextCompat.startForegroundService(appContext, i)
-            promise.resolve(true)
-        } catch (e: Exception) {
-            promise.reject("E_SPEAK", e.message, e)
-        }
-    }
-
-    @ReactMethod
-    fun checkLanguages(promise: Promise) {
-        var engine: TextToSpeech? = null
-        engine = TextToSpeech(appContext.applicationContext, TextToSpeech.OnInitListener { status ->
-            val map = Arguments.createMap()
-            val e = engine
-            val list = listOf(
-                Pair("uz", Locale("uz", "UZ")),
-                Pair("ar", Locale("ar")),
-                Pair("ru", Locale("ru", "RU")),
-                Pair("en", Locale.US)
-            )
-            for (p in list) {
-                var ok = false
-                if (status == TextToSpeech.SUCCESS && e != null) {
-                    try {
-                        ok = e.isLanguageAvailable(p.second) >= TextToSpeech.LANG_AVAILABLE
-                    } catch (ex: Exception) {
-                    }
-                }
-                map.putBoolean(p.first, ok)
-            }
-            try {
-                if (e != null) e.shutdown()
-            } catch (ex: Exception) {
-            }
-            promise.resolve(map)
-        })
-    }
-}
-`,
-};
-
-module.exports = function withZikrSpeaker(config) {
-  // 1) Kotlin fayllarni yozish
-  config = withDangerousMod(config, [
+const withKotlin = (config) =>
+  withDangerousMod(config, [
     'android',
     async (cfg) => {
-      const dir = path.join(cfg.modRequest.platformProjectRoot, 'app', 'src', 'main', 'java', ...PKG.split('.'));
+      const pkg = cfg.android.package;
+      const dir = path.join(cfg.modRequest.platformProjectRoot, 'app', 'src', 'main', 'java', ...pkg.split('.'));
       fs.mkdirSync(dir, { recursive: true });
-      Object.keys(FILES).forEach((name) => {
-        fs.writeFileSync(path.join(dir, name + '.kt'), FILES[name]);
-      });
+      for (const name of Object.keys(FILES)) {
+        fs.writeFileSync(path.join(dir, name + '.kt'), FILES[name].split('__PKG__').join(pkg));
+      }
       return cfg;
     },
   ]);
 
-  // 2) Modulni MainApplication'ga ulash
-  config = withMainApplication(config, (cfg) => {
-    let src = cfg.modResults.contents;
-    if (cfg.modResults.language !== 'kt') {
-      throw new Error('MainApplication Kotlin emas, plugin ishlamaydi');
+const withManifest = (config) =>
+  withAndroidManifest(config, (cfg) => {
+    const man = cfg.modResults.manifest;
+    const app = man.application[0];
+    const add = (key, node) => {
+      app[key] = app[key] || [];
+      if (!app[key].some((x) => x.$['android:name'] === node.$['android:name'])) app[key].push(node);
+    };
+    add('receiver', { $: { 'android:name': '.ZikrAlarmReceiver', 'android:exported': 'false' } });
+    add('receiver', {
+      $: { 'android:name': '.ZikrBootReceiver', 'android:exported': 'true' },
+      'intent-filter': [
+        {
+          action: [
+            { $: { 'android:name': 'android.intent.action.BOOT_COMPLETED' } },
+            { $: { 'android:name': 'android.intent.action.MY_PACKAGE_REPLACED' } },
+          ],
+        },
+      ],
+    });
+    add('service', {
+      $: {
+        'android:name': '.ZikrSpeakService',
+        'android:exported': 'false',
+        'android:foregroundServiceType': 'mediaPlayback',
+      },
+    });
+    man.queries = man.queries || [];
+    if (!JSON.stringify(man.queries).includes('TTS_SERVICE')) {
+      man.queries.push({ intent: [{ action: [{ $: { 'android:name': 'android.intent.action.TTS_SERVICE' } }] }] });
     }
-    if (!src.includes('ZikrPackage()')) {
-      const marker = 'PackageList(this).packages';
+    return cfg;
+  });
+
+const withPackage = (config) =>
+  withMainApplication(config, (cfg) => {
+    let src = cfg.modResults.contents;
+    if (!src.includes('ZikrSpeakerPackage')) {
+      const marker = 'PackageList(this).packages.apply {';
       if (!src.includes(marker)) {
-        throw new Error('MainApplication ichida PackageList topilmadi');
+        throw new Error('withZikrSpeaker: MainApplication shabloni topilmadi');
       }
-      src = src.replace(marker, marker + '.toMutableList().apply { add(ZikrPackage()) }');
+      src = src.replace(marker, marker + '\n              add(ZikrSpeakerPackage())');
     }
     cfg.modResults.contents = src;
     return cfg;
   });
 
-  // 3) Manifest: service, receiver, queries
-  config = withAndroidManifest(config, (cfg) => {
-    const manifest = cfg.modResults.manifest;
-    const app = manifest.application[0];
-
-    app.service = app.service || [];
-    if (!app.service.some((s) => s.$['android:name'] === PKG + '.ZikrSpeakService')) {
-      app.service.push({
-        $: {
-          'android:name': PKG + '.ZikrSpeakService',
-          'android:exported': 'false',
-          'android:foregroundServiceType': 'mediaPlayback',
-        },
-      });
-    }
-
-    app.receiver = app.receiver || [];
-    if (!app.receiver.some((r) => r.$['android:name'] === PKG + '.ZikrAlarmReceiver')) {
-      app.receiver.push({
-        $: { 'android:name': PKG + '.ZikrAlarmReceiver', 'android:exported': 'false' },
-      });
-    }
-    if (!app.receiver.some((r) => r.$['android:name'] === PKG + '.ZikrBootReceiver')) {
-      app.receiver.push({
-        $: { 'android:name': PKG + '.ZikrBootReceiver', 'android:exported': 'true' },
-        'intent-filter': [
-          {
-            action: [
-              { $: { 'android:name': 'android.intent.action.BOOT_COMPLETED' } },
-              { $: { 'android:name': 'android.intent.action.MY_PACKAGE_REPLACED' } },
-            ],
-          },
-        ],
-      });
-    }
-
-    // Android 11+: TextToSpeech ishlashi uchun
-    manifest.queries = manifest.queries || [];
-    const hasTts = manifest.queries.some(
-      (q) => q.intent && q.intent.some((i) => i.action && i.action.some((a) => a.$['android:name'] === 'android.intent.action.TTS_SERVICE'))
-    );
-    if (!hasTts) {
-      manifest.queries.push({
-        intent: [{ action: [{ $: { 'android:name': 'android.intent.action.TTS_SERVICE' } }] }],
-      });
-    }
-    return cfg;
-  });
-
-  return config;
-};
+module.exports = (config) => withPackage(withManifest(withKotlin(config)));

@@ -1,0 +1,266 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { NativeModules } from 'react-native';
+import { Coordinates, CalculationMethod, PrayerTimes, Madhab, Qibla } from 'adhan';
+import { DZ_IDS, DZ_NEW_IDS, DZ, zikrText, speechText, tr } from './i18n';
+
+export const Z = NativeModules.ZikrSpeaker || null;
+export const KEY = 'eslatma_v3';
+export const PRAYERS = ['fajr', 'sunrise', 'dhuhr', 'asr', 'maghrib', 'isha'];
+
+// id, lat, lon, uz, ru, en
+const CITY_ROWS = [
+  ['tashkent', 41.2995, 69.2401, 'Toshkent', 'Ташкент', 'Tashkent'],
+  ['samarkand', 39.6542, 66.9597, 'Samarqand', 'Самарканд', 'Samarkand'],
+  ['bukhara', 39.7747, 64.4286, 'Buxoro', 'Бухара', 'Bukhara'],
+  ['andijan', 40.7821, 72.3442, 'Andijon', 'Андижан', 'Andijan'],
+  ['namangan', 41.0011, 71.6683, 'Namangan', 'Наманган', 'Namangan'],
+  ['fergana', 40.3864, 71.7864, 'Farğona', 'Фергана', 'Fergana'],
+  ['nukus', 42.4531, 59.6103, 'Nukus', 'Нукус', 'Nukus'],
+  ['qarshi', 38.8606, 65.7891, 'Qarşi', 'Карши', 'Karshi'],
+  ['termez', 37.2242, 67.2783, 'Termiz', 'Термез', 'Termez'],
+  ['urgench', 41.5506, 60.6313, 'Urgenç', 'Ургенч', 'Urgench'],
+  ['navoi', 40.0844, 65.3792, 'Navoiy', 'Навои', 'Navoi'],
+  ['jizzakh', 40.1158, 67.8422, 'Jizzax', 'Джизак', 'Jizzakh'],
+  ['gulistan', 40.4897, 68.7842, 'Guliston', 'Гулистан', 'Gulistan'],
+];
+export const CITIES = CITY_ROWS.map((r) => ({ id: r[0], lat: r[1], lon: r[2], uz: r[3], ru: r[4], en: r[5] }));
+export const cityName = (c, lang) => c[lang] || c.en;
+
+export const p2 = (n) => String(n).padStart(2, '0');
+export const todayStr = () => {
+  const d = new Date();
+  return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate());
+};
+export const fmtTime = (d) => p2(d.getHours()) + ':' + p2(d.getMinutes());
+export const toMin = (s) => {
+  const [h, m] = String(s).split(':').map(Number);
+  return (h || 0) * 60 + (m || 0);
+};
+export const atTime = (base, hm) => {
+  const d = new Date(base);
+  d.setHours(Math.floor(toMin(hm) / 60), toMin(hm) % 60, 0, 0);
+  return d;
+};
+const dayStart = (d) => {
+  const x = new Date(d);
+  x.setHours(0, 0, 0, 0);
+  return x;
+};
+
+export const defaultState = () => ({
+  enabled: true, mode: 'times', times: ['06:00', '13:00', '21:00'], intervalMin: 60, rStart: '08:00', rEnd: '21:00', rCount: 5,
+  quietOn: true, qStart: '23:00', qEnd: '05:00',
+  zikrs: DZ_IDS.map((id) => ({ id, on: true })), zikrVer: 2,
+  lang: 'uz', voiceOn: false, repeat: 1,
+  goal: 100, count: 0, daily: { date: todayStr(), n: 0 },
+  prayerOn: false, prayerSel: { fajr: true, sunrise: false, dhuhr: true, asr: true, maghrib: true, isha: true },
+  method: 'mwl', hanafi: true, loc: { id: 'tashkent', lat: 41.2995, lon: 69.2401 },
+  alarms: [], notes: [], ramAdj: 0, cycle: 33, rounds: 0, total: 0, haptics: true,
+});
+
+export function migrate(raw) {
+  const d = defaultState();
+  const s = { ...d, ...(raw || {}) };
+  s.prayerSel = { ...d.prayerSel, ...(s.prayerSel || {}) };
+  if (!Array.isArray(s.zikrs)) s.zikrs = d.zikrs;
+  if (!raw || !raw.zikrVer || raw.zikrVer < 2) {
+    DZ_NEW_IDS.forEach((id) => {
+      if (!s.zikrs.some((z) => z.id === id)) s.zikrs.push({ id, on: true });
+    });
+    s.zikrVer = 2;
+  }
+  if (!s.loc || typeof s.loc.lat !== 'number') s.loc = d.loc;
+  if (!s.daily || typeof s.daily.n !== 'number') s.daily = d.daily;
+  return s;
+}
+
+export async function loadState() {
+  try {
+    for (const k of [KEY, 'eslatma_v2', 'eslatma_v1']) {
+      const r = await AsyncStorage.getItem(k);
+      if (r) return migrate(JSON.parse(r));
+    }
+  } catch (e) {}
+  return migrate(null);
+}
+
+export function getPrayerTimes(loc, date, method, hanafi) {
+  const M = { mwl: 'MuslimWorldLeague', karachi: 'Karachi', egypt: 'Egyptian', umm: 'UmmAlQura', turkey: 'Turkey' };
+  const fn = CalculationMethod[M[method] || 'MuslimWorldLeague'] || CalculationMethod.MuslimWorldLeague;
+  const params = fn();
+  params.madhab = hanafi ? Madhab.Hanafi : Madhab.Shafi;
+  const pt = new PrayerTimes(new Coordinates(loc.lat, loc.lon), date, params);
+  return { fajr: pt.fajr, sunrise: pt.sunrise, dhuhr: pt.dhuhr, asr: pt.asr, maghrib: pt.maghrib, isha: pt.isha };
+}
+
+export const qiblaBearing = (loc) => Qibla(new Coordinates(loc.lat, loc.lon));
+
+export function nextPrayerInfo(st, now = new Date()) {
+  for (let d = 0; d < 2; d++) {
+    const day = new Date(now);
+    day.setDate(day.getDate() + d);
+    const pt = getPrayerTimes(st.loc, day, st.method, st.hanafi);
+    for (const k of PRAYERS) {
+      if (pt[k].getTime() > now.getTime()) return { key: k, time: pt[k] };
+    }
+  }
+  return null;
+}
+
+// 1 Ramazon sanalari (taxminiy, ±1 kun: ramAdj bilan to‘g‘rilanadi)
+const RAMADAN_STARTS = ['2026-02-19', '2027-02-08', '2028-01-28', '2029-01-16', '2030-01-06', '2030-12-26', '2031-12-15', '2032-12-04', '2033-11-23', '2034-11-12', '2035-11-01'];
+export function ramadanInfo(adj = 0, now = new Date()) {
+  const today = dayStart(now).getTime();
+  for (const s of RAMADAN_STARTS) {
+    const [y, m, d] = s.split('-').map(Number);
+    const start = new Date(y, m - 1, d + adj, 0, 0, 0, 0);
+    const diff = Math.round((today - start.getTime()) / 86400000);
+    if (diff <= 29) {
+      if (diff >= 0) return { during: true, dayNo: diff + 1, days: 0, start };
+      return { during: false, days: -diff, dayNo: 0, start };
+    }
+  }
+  return { during: false, days: 0, dayNo: 0, start: new Date() };
+}
+
+export function nextAlarmTime(a, from = Date.now()) {
+  const base = new Date(from);
+  for (let d = 0; d < 8; d++) {
+    const day = new Date(base);
+    day.setDate(base.getDate() + d);
+    const wd = (day.getDay() + 6) % 7;
+    if (a.days.length && !a.days.includes(wd)) continue;
+    const tm = atTime(day, a.time).getTime();
+    if (tm > from + 1000) return tm;
+  }
+  return null;
+}
+
+export function expireAlarms(st) {
+  const now = Date.now();
+  let ch = false;
+  const alarms = st.alarms.map((a) => {
+    if (a.on && !a.days.length && a.at && a.at <= now) {
+      ch = true;
+      return { ...a, on: false };
+    }
+    return a;
+  });
+  return ch ? { ...st, alarms } : st;
+}
+
+function rng(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function inQuiet(st, ms) {
+  if (!st.quietOn) return false;
+  const d = new Date(ms);
+  const m = d.getHours() * 60 + d.getMinutes();
+  const a = toMin(st.qStart);
+  const b = toMin(st.qEnd);
+  if (a === b) return false;
+  return a < b ? m >= a && m < b : m >= a || m < b;
+}
+
+export function buildAllItems(st) {
+  const now = Date.now();
+  const lang = st.lang;
+  const t = (k, v) => tr(lang, k, v);
+  const items = [];
+  const speakOn = !!st.voiceOn;
+  const mk = (tm, kind, title, body, speech) => ({
+    t: tm, kind, title, body, speech: speechText(speech || body, lang), lang,
+    repeat: st.repeat || 1, speak: speakOn && kind !== 'alarm',
+    stopLabel: t('stop'), snoozeLabel: t('snooze5'),
+  });
+
+  // Zikr
+  const on = st.zikrs.filter((z) => z.on);
+  if (st.enabled && on.length) {
+    const times = [];
+    for (let d = 0; d < 7; d++) {
+      const base = dayStart(new Date(now + d * 86400000));
+      const b0 = base.getTime();
+      if (st.mode === 'times') {
+        st.times.forEach((x) => times.push(atTime(base, x).getTime()));
+      } else {
+        const a = toMin(st.rStart);
+        let e = toMin(st.rEnd);
+        if (e <= a) e += 1440;
+        if (st.mode === 'interval') {
+          const step = Math.max(5, st.intervalMin || 60);
+          for (let m = a; m <= e; m += step) times.push(b0 + m * 60000);
+        } else {
+          const cnt = Math.max(1, st.rCount || 1);
+          const rnd = rng(Math.floor(b0 / 86400000) * 7919 + cnt);
+          const slot = (e - a) / cnt;
+          for (let i = 0; i < cnt; i++) times.push(b0 + Math.round(a + slot * i + rnd() * slot) * 60000);
+        }
+      }
+    }
+    times.sort((x, y) => x - y);
+    let n = 0;
+    for (const tm of times) {
+      if (tm <= now + 5000 || inQuiet(st, tm)) continue;
+      const z = on[Math.floor(tm / 60000) % on.length];
+      const txt = zikrText(z, lang);
+      items.push(mk(tm, 'zikr', t('zikrTitle'), txt));
+      if (++n >= 600) break;
+    }
+  }
+
+  // Namoz
+  if (st.prayerOn) {
+    for (let d = 0; d < 7; d++) {
+      const day = new Date(now + d * 86400000);
+      const pt = getPrayerTimes(st.loc, day, st.method, st.hanafi);
+      PRAYERS.forEach((k) => {
+        if (!st.prayerSel[k]) return;
+        const tm = pt[k].getTime();
+        if (tm > now + 5000) items.push(mk(tm, 'prayer', t('p_' + k), t('prayerBody', { name: t('p_' + k) })));
+      });
+    }
+  }
+
+  // Yozuvlar
+  st.notes.forEach((nt) => {
+    if (nt.remindAt && nt.remindAt > now + 2000) items.push(mk(nt.remindAt, 'note', nt.title || t('note'), nt.text || nt.title || t('note')));
+  });
+
+  // Uyg'otgich
+  st.alarms.forEach((a) => {
+    if (!a.on) return;
+    const title = a.label || t('alarm');
+    if (!a.days.length) {
+      if (a.at && a.at > now + 1000) items.push(mk(a.at, 'alarm', title, a.time));
+    } else {
+      for (let d = 0; d < 8; d++) {
+        const day = new Date(now + d * 86400000);
+        const wd = (day.getDay() + 6) % 7;
+        if (!a.days.includes(wd)) continue;
+        const tm = atTime(day, a.time).getTime();
+        if (tm > now + 1000) items.push(mk(tm, 'alarm', title, a.time));
+      }
+    }
+  });
+
+  items.sort((x, y) => x.t - y.t);
+  return items.slice(0, 900);
+}
+
+export async function applyAll(st) {
+  if (!Z) return;
+  try {
+    await Z.scheduleAll(JSON.stringify(buildAllItems(st)));
+  } catch (e) {}
+}
+
+export { zikrText, speechText, DZ };
