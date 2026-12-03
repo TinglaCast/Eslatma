@@ -1,9 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { View, Text, Pressable, Animated, Modal, ScrollView, Alert, AppState } from 'react-native';
+import { View, Text, Pressable, Animated, Modal, ScrollView, Alert, AppState, PermissionsAndroid } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, Defs, RadialGradient, Stop, Polygon } from 'react-native-svg';
 import * as Haptics from 'expo-haptics';
 import { Ionicons } from '@expo/vector-icons';
-import { C, SERIF, Card, Title, Sw, Chip, Btn, Segmented, TimeInput, NumInput, Field, Row, pickDate, pickTime } from './ui';
+import { C, SERIF, Card, Title, Sw, Chip, Btn, Segmented, TimeInput, NumInput, Field, Row, pickDate, pickTime, useKeyboard, QuoteCard } from './ui';
 import { DAYS, fmtDate, zikrText, LANGS } from './i18n';
 import { Z, todayStr, nextAlarmTime, fmtTime, speechText } from './logic';
 
@@ -135,6 +136,9 @@ export function TimeScreen({ st, set, t, align, dir }) {
   const [seg, setSeg] = useState('alarms');
   const [ea, setEa] = useState(null);
   const [en, setEn] = useState(null);
+  const kb = useKeyboard();
+  const insets = useSafeAreaInsets();
+  const sheetPad = (kb > 0 ? 0 : insets.bottom) + 24;
   const dn = DAYS[st.lang];
 
   const daysText = (a) => {
@@ -211,10 +215,10 @@ export function TimeScreen({ st, set, t, align, dir }) {
       )}
 
       {/* Uyg'otgich tahrirlash */}
-      <Modal visible={!!ea} transparent animationType="slide" onRequestClose={() => setEa(null)}>
-        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.7)', justifyContent: 'flex-end' }}>
+      <Modal visible={!!ea} transparent animationType="slide" statusBarTranslucent navigationBarTranslucent onRequestClose={() => setEa(null)}>
+        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.7)', justifyContent: 'flex-end', paddingBottom: kb }}>
           {ea ? (
-            <View style={{ backgroundColor: C.card, borderTopLeftRadius: 26, borderTopRightRadius: 26, padding: 20, paddingBottom: 30, borderTopWidth: 1, borderColor: C.goldDark }}>
+            <View style={{ backgroundColor: C.card, borderTopLeftRadius: 26, borderTopRightRadius: 26, padding: 20, paddingBottom: sheetPad, borderTopWidth: 1, borderColor: C.goldDark }}>
               <Title align={align} icon="alarm-outline">{st.alarms.some((x) => x.id === ea.id) ? t('editAlarm') : t('newAlarm')}</Title>
               <View style={{ alignItems: 'center', marginBottom: 14 }}>
                 <TimeInput value={ea.time} onChange={(v) => setEa({ ...ea, time: v })} style={{ paddingHorizontal: 26, paddingVertical: 12 }} />
@@ -244,10 +248,10 @@ export function TimeScreen({ st, set, t, align, dir }) {
       </Modal>
 
       {/* Yozuv tahrirlash */}
-      <Modal visible={!!en} transparent animationType="slide" onRequestClose={() => setEn(null)}>
-        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.7)', justifyContent: 'flex-end' }}>
+      <Modal visible={!!en} transparent animationType="slide" statusBarTranslucent navigationBarTranslucent onRequestClose={() => setEn(null)}>
+        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.7)', justifyContent: 'flex-end', paddingBottom: kb }}>
           {en ? (
-            <View style={{ backgroundColor: C.card, borderTopLeftRadius: 26, borderTopRightRadius: 26, padding: 20, paddingBottom: 30, borderTopWidth: 1, borderColor: C.goldDark }}>
+            <View style={{ backgroundColor: C.card, borderTopLeftRadius: 26, borderTopRightRadius: 26, padding: 20, paddingBottom: sheetPad, borderTopWidth: 1, borderColor: C.goldDark }}>
               <Title align={align} icon="document-text-outline">{st.notes.some((x) => x.id === en.id) ? t('editNote') : t('newNote')}</Title>
               <Field placeholder={t('title')} value={en.title} onChangeText={(v) => setEn({ ...en, title: v })} style={{ marginBottom: 10, textAlign: align }} />
               <Field placeholder={t('text')} value={en.text} multiline onChangeText={(v) => setEn({ ...en, text: v })} style={{ marginBottom: 14, minHeight: 90, textAlignVertical: 'top', textAlign: align }} />
@@ -413,6 +417,106 @@ export function ZikrScreen({ st, set, t, align, dir }) {
         <Row dir={dir}>
           <Text style={lab}>{t('ramAdj')}</Text>
           <NumInput value={st.ramAdj} onChange={(v) => set({ ramAdj: v })} min={-2} max={2} />
+        </Row>
+      </Card>
+    </View>
+  );
+}
+
+/* ---------------- QADAM ---------------- */
+export function StepsScreen({ st, set, t, align, dir }) {
+  const [info, setInfo] = useState(null);
+  const [perm, setPerm] = useState(true);
+  const PERM = 'android.permission.ACTIVITY_RECOGNITION';
+
+  async function load() {
+    if (!Z || !Z.getSteps) { setInfo({ ok: false, today: 0, yesterday: -1 }); return; }
+    try {
+      const has = await PermissionsAndroid.check(PERM);
+      setPerm(has);
+      if (!has) return;
+      setInfo(await Z.getSteps());
+    } catch (e) {}
+  }
+  async function ask() {
+    try {
+      const r = await PermissionsAndroid.request(PERM);
+      if (r === 'granted') load();
+      else setPerm(false);
+    } catch (e) {}
+  }
+  useEffect(() => {
+    load();
+    const i = setInterval(load, 4000);
+    const sub = AppState.addEventListener('change', (s) => { if (s === 'active') load(); });
+    return () => { clearInterval(i); sub.remove(); };
+  }, []);
+
+  const goal = st.stepGoal || 8000;
+  const today = info && info.ok ? info.today : 0;
+  const yest = info && info.ok ? info.yesterday : -1;
+  const pct = Math.min(1, today / goal);
+  const R = 118;
+  const circ = 2 * Math.PI * R;
+  const left = Math.max(0, goal - today);
+  const km = (today * 0.00075).toFixed(2);
+
+  return (
+    <View>
+      <QuoteCard text={t('hadith')} src={t('hadithSrc')} />
+
+      {!perm ? (
+        <Card gold>
+          <Text style={{ color: C.text, fontSize: 15, marginBottom: 12, textAlign: align }}>{t('stepPerm')}</Text>
+          <Btn label={t('stepGive')} icon="walk" onPress={ask} />
+        </Card>
+      ) : info && !info.ok ? (
+        <Card><Text style={{ color: C.sub, textAlign: align }}>{t('stepNoSensor')}</Text></Card>
+      ) : null}
+
+      <Card gold>
+        <View style={{ alignItems: 'center' }}>
+          <View style={{ width: 270, height: 270, alignItems: 'center', justifyContent: 'center' }}>
+            <Svg width={270} height={270} viewBox="0 0 270 270" style={{ position: 'absolute' }}>
+              <Defs>
+                <RadialGradient id="sdisc" cx="50%" cy="40%" r="60%">
+                  <Stop offset="0" stopColor="#2A2412" />
+                  <Stop offset="1" stopColor="#0E0D0A" />
+                </RadialGradient>
+              </Defs>
+              <Circle cx={135} cy={135} r={R} fill="url(#sdisc)" stroke="#24242C" strokeWidth={14} />
+              <Circle cx={135} cy={135} r={R} fill="none" stroke={pct >= 1 ? C.green : C.gold} strokeWidth={14} strokeLinecap="round"
+                strokeDasharray={circ} strokeDashoffset={circ * (1 - pct)} transform="rotate(-90 135 135)" />
+            </Svg>
+            <Ionicons name="walk" size={30} color={C.gold} />
+            <Text style={{ color: C.gold2, fontFamily: SERIF, fontSize: 52, fontWeight: '700' }}>{today}</Text>
+            <Text style={{ color: C.sub, fontSize: 14 }}>/ {goal} {t('stepUnit')}</Text>
+          </View>
+          <Text style={{ color: today >= goal ? C.green : C.text, fontFamily: SERIF, fontSize: 17, marginTop: 4, textAlign: 'center' }}>
+            {today >= goal ? t('goalDone') : t('stepsLeft', { n: left })}
+          </Text>
+          <Text style={{ color: C.sub, fontSize: 13, marginTop: 4 }}>{t('stepKm', { n: km })}</Text>
+        </View>
+      </Card>
+
+      <Card>
+        <Row dir={dir}>
+          <View style={{ alignItems: 'center', flex: 1 }}>
+            <Text style={{ color: C.gold2, fontFamily: SERIF, fontSize: 28, fontWeight: '700' }}>{today}</Text>
+            <Text style={{ color: C.sub, fontSize: 12 }}>{t('stepsToday')}</Text>
+          </View>
+          <View style={{ width: 1, height: 40, backgroundColor: C.line }} />
+          <View style={{ alignItems: 'center', flex: 1 }}>
+            <Text style={{ color: yest >= goal ? C.green : C.gold2, fontFamily: SERIF, fontSize: 28, fontWeight: '700' }}>{yest >= 0 ? yest : '—'}</Text>
+            <Text style={{ color: C.sub, fontSize: 12 }}>{t('stepsYest')}</Text>
+          </View>
+        </Row>
+      </Card>
+
+      <Card>
+        <Row dir={dir}>
+          <Text style={{ color: C.text, fontSize: 15, flexShrink: 1 }}>{t('stepGoal')}</Text>
+          <NumInput value={goal} onChange={(v) => set({ stepGoal: v })} min={1000} max={50000} step={500} />
         </Row>
       </Card>
     </View>

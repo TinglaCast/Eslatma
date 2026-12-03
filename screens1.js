@@ -4,11 +4,12 @@ import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Circle, Line, Polygon, Text as SvgText, G } from 'react-native-svg';
 import * as Location from 'expo-location';
 import * as Haptics from 'expo-haptics';
+import { Accelerometer, Magnetometer } from 'expo-sensors';
 import { Ionicons } from '@expo/vector-icons';
-import { C, SERIF, Card, Title, Sw, Chip, Btn, Row } from './ui';
+import { C, SERIF, Card, Title, Sw, Chip, Btn, Row, QuoteCard } from './ui';
 import { fmtDate } from './i18n';
 import {
-  CITIES, cityName, PRAYERS, getPrayerTimes, fmtTime, nextPrayerInfo, ramadanInfo, qiblaBearing, nextAlarmTime, todayStr,
+  PRAYERS, getPrayerTimes, fmtTime, nextPrayerInfo, ramadanInfo, qiblaBearing, nextAlarmTime, todayStr, locLabel, detectLocation,
 } from './logic';
 
 function useTick(ms = 30000) {
@@ -79,6 +80,7 @@ export function HomeScreen({ st, set, t, align, dir, goTab }) {
   return (
     <View>
       <RamadanCard st={st} t={t} align={align} dir={dir} />
+      <QuoteCard text={t('account')} />
 
       {np ? (
         <Card>
@@ -139,30 +141,69 @@ export function HomeScreen({ st, set, t, align, dir, goTab }) {
 function Compass({ loc, t, align }) {
   const q = qiblaBearing(loc);
   const [h, setH] = useState(0);
-  const [acc, setAcc] = useState(3);
+  const [weak, setWeak] = useState(false);
   const [ok, setOk] = useState(true);
-  const hr = useRef(0);
+  const acc = useRef(null);
+  const mag = useRef(null);
+  const hr = useRef(null);
+  const decl = useRef(0);
   const was = useRef(false);
+
   useEffect(() => {
-    let sub = null;
-    let dead = false;
+    let alive = true;
+    let sa = null;
+    let sm = null;
     (async () => {
       try {
         await Location.requestForegroundPermissionsAsync();
-        const s = await Location.watchHeadingAsync((hd) => {
-          const raw = hd.trueHeading >= 0 ? hd.trueHeading : hd.magHeading;
-          const d = ((raw - hr.current + 540) % 360) - 180;
-          hr.current = (hr.current + d * 0.3 + 360) % 360;
-          setH(hr.current);
-          setAcc(hd.accuracy);
-        });
-        if (dead) s.remove(); else sub = s;
-      } catch (e) {
-        setOk(false);
-      }
+        const hd = await Location.getHeadingAsync();
+        if (alive && hd.trueHeading >= 0 && hd.magHeading >= 0) decl.current = ((hd.trueHeading - hd.magHeading + 540) % 360) - 180;
+      } catch (e) {}
     })();
-    return () => { dead = true; if (sub) sub.remove(); };
+    try {
+      Magnetometer.isAvailableAsync().then((a) => { if (!a && alive) setOk(false); }).catch(() => {});
+      Accelerometer.setUpdateInterval(40);
+      Magnetometer.setUpdateInterval(40);
+      sa = Accelerometer.addListener((d) => {
+        const v = [d.x, d.y, d.z];
+        acc.current = acc.current ? acc.current.map((p, i) => p + 0.12 * (v[i] - p)) : v;
+      });
+      sm = Magnetometer.addListener((d) => {
+        const v = [d.x, d.y, d.z];
+        mag.current = mag.current ? mag.current.map((p, i) => p + 0.15 * (v[i] - p)) : v;
+        const a = acc.current;
+        const e = mag.current;
+        if (!a) return;
+        const al = Math.sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]);
+        if (al < 0.1) return;
+        const ax = a[0] / al, ay = a[1] / al, az = a[2] / al;
+        let hx = e[1] * az - e[2] * ay;
+        let hy = e[2] * ax - e[0] * az;
+        let hz = e[0] * ay - e[1] * ax;
+        const nh = Math.sqrt(hx * hx + hy * hy + hz * hz);
+        if (nh < 1) return;
+        hx /= nh; hy /= nh; hz /= nh;
+        const my = az * hx - ax * hz;
+        const deg = ((Math.atan2(hy, my) * 180) / Math.PI + decl.current + 360) % 360;
+        if (hr.current === null) hr.current = deg;
+        else {
+          const dd = ((deg - hr.current + 540) % 360) - 180;
+          hr.current = (hr.current + dd * 0.2 + 360) % 360;
+        }
+        setH(hr.current);
+        const mf = Math.sqrt(e[0] * e[0] + e[1] * e[1] + e[2] * e[2]);
+        setWeak(mf < 20 || mf > 70);
+      });
+    } catch (e) {
+      setOk(false);
+    }
+    return () => {
+      alive = false;
+      if (sa) sa.remove();
+      if (sm) sm.remove();
+    };
   }, []);
+
   const diff = Math.abs(((q - h + 540) % 360) - 180);
   const aligned = diff < 4;
   useEffect(() => {
@@ -203,7 +244,7 @@ function Compass({ loc, t, align }) {
       <Text style={{ color: aligned ? C.green : C.text, fontFamily: SERIF, fontSize: 20, fontWeight: '700', marginTop: 8 }}>
         {aligned ? t('qiblaOk') : t('qiblaAngle', { n: Math.round(q) })}
       </Text>
-      {acc <= 1 ? <Text style={{ color: C.sub, fontSize: 13, marginTop: 6, textAlign: 'center' }}>{t('calib')}</Text> : null}
+      {weak ? <Text style={{ color: C.sub, fontSize: 13, marginTop: 6, textAlign: 'center' }}>{t('calib')}</Text> : null}
     </View>
   );
 }
@@ -214,29 +255,23 @@ export function PrayerScreen({ st, set, t, align, dir }) {
   let pt = null;
   try { pt = getPrayerTimes(st.loc, new Date(), st.method, st.hanafi); } catch (e) {}
   const np = nextPrayerInfo(st);
-  async function useGps() {
-    try {
-      const r = await Location.requestForegroundPermissionsAsync();
-      if (r.status !== 'granted') { Alert.alert(t('permDenied')); return; }
-      let p = await Location.getLastKnownPositionAsync();
-      if (!p) p = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Low });
-      set({ loc: { id: 'gps', lat: p.coords.latitude, lon: p.coords.longitude } });
-    } catch (e) {
-      Alert.alert(t('locFail'));
-    }
+  async function refreshLoc() {
+    const r = await detectLocation(true);
+    if (!r) return;
+    if (r.error === 'perm') { Alert.alert(t('permDenied')); return; }
+    if (r.error) { Alert.alert(t('locFail')); return; }
+    set({ loc: r });
   }
   const methods = ['mwl', 'karachi', 'egypt', 'umm', 'turkey'];
   const chipWrap = { flexDirection: dir === 'row-reverse' ? 'row-reverse' : 'row', flexWrap: 'wrap' };
   return (
     <View>
       <Card>
-        <Title align={align} icon="location-outline">{t('city')}</Title>
-        <View style={chipWrap}>
-          {CITIES.map((c) => (
-            <Chip key={c.id} label={cityName(c, st.lang)} active={st.loc.id === c.id} onPress={() => set({ loc: { id: c.id, lat: c.lat, lon: c.lon } })} />
-          ))}
-          <Chip label={t('myLoc')} icon="navigate" active={st.loc.id === 'gps'} onPress={useGps} />
-        </View>
+        <Title align={align} icon="location-outline">{t('location')}</Title>
+        <Row dir={dir}>
+          <Text style={{ color: C.text, fontFamily: SERIF, fontSize: 20, fontWeight: '700', flexShrink: 1, textAlign: align }}>{locLabel(st.loc, st.lang)}</Text>
+          <Btn label={t('refresh')} kind="ghost" icon="navigate" onPress={refreshLoc} style={{ marginLeft: 8 }} />
+        </Row>
       </Card>
 
       <Card gold>

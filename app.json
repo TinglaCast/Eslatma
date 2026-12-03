@@ -11,7 +11,7 @@
     "newArchEnabled": false,
     "android": {
       "package": "uz.zikreslatma.app",
-      "versionCode": 20,
+      "versionCode": 21,
       "adaptiveIcon": {
         "foregroundImage": "./adaptive-foreground.png",
         "backgroundImage": "./adaptive-background.png"
@@ -24,7 +24,8 @@
         "SCHEDULE_EXACT_ALARM",
         "FOREGROUND_SERVICE",
         "FOREGROUND_SERVICE_MEDIA_PLAYBACK",
-        "WAKE_LOCK"
+        "WAKE_LOCK",
+        "ACTIVITY_RECOGNITION"
       ],
       "blockedPermissions": [
         "android.permission.ACCESS_FINE_LOCATION",

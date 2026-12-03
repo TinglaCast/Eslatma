@@ -203,6 +203,11 @@ class ZikrAlarmReceiver : BroadcastReceiver() {
             fire(ctx)
         } else if (action == "ZIKR_STOP") {
             stop(ctx, intent!!.getIntExtra("nid", 0))
+        } else if (action == "ZIKR_MIDNIGHT") {
+            val pr = goAsync()
+            ZikrSteps.midnight(ctx) {
+                try { pr.finish() } catch (e: Exception) {}
+            }
         } else if (action == "ZIKR_SNOOZE") {
             val nid = intent!!.getIntExtra("nid", 0)
             stop(ctx, nid)
@@ -261,6 +266,119 @@ class ZikrAlarmReceiver : BroadcastReceiver() {
 }
 `;
 
+FILES.ZikrSteps = String.raw`package __PKG__
+
+import android.app.AlarmManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import android.os.Handler
+import android.os.Looper
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
+
+object ZikrSteps {
+    private const val PREFS = "zikr_steps"
+
+    fun dayKey(offset: Int): String {
+        val c = Calendar.getInstance()
+        c.add(Calendar.DAY_OF_YEAR, offset)
+        return SimpleDateFormat("yyyyMMdd", Locale.US).format(c.time)
+    }
+
+    fun readCounter(ctx: Context, cb: (Float) -> Unit) {
+        val sm = ctx.getSystemService(Context.SENSOR_SERVICE) as SensorManager
+        val s = sm.getDefaultSensor(Sensor.TYPE_STEP_COUNTER)
+        if (s == null) {
+            cb(-1f)
+            return
+        }
+        var done = false
+        val handler = Handler(Looper.getMainLooper())
+        val l = object : SensorEventListener {
+            override fun onSensorChanged(e: SensorEvent) {
+                if (done) return
+                done = true
+                sm.unregisterListener(this)
+                cb(e.values[0])
+            }
+
+            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+        }
+        val ok = try { sm.registerListener(l, s, SensorManager.SENSOR_DELAY_NORMAL, handler) } catch (e: Exception) { false }
+        if (!ok) {
+            cb(-1f)
+            return
+        }
+        handler.postDelayed({
+            if (!done) {
+                done = true
+                sm.unregisterListener(l)
+                cb(-1f)
+            }
+        }, 3000L)
+    }
+
+    fun compute(ctx: Context, cur: Float): IntArray {
+        val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val key = "base_" + dayKey(0)
+        var base = p.getFloat(key, -1f)
+        if (base < 0f || cur < base) {
+            base = if (base >= 0f) 0f else cur
+            p.edit().putFloat(key, base).apply()
+        }
+        val today = (cur - base).toInt()
+        val y = p.getInt("total_" + dayKey(-1), -1)
+        return intArrayOf(if (today < 0) 0 else today, y)
+    }
+
+    fun midnight(ctx: Context, done: () -> Unit) {
+        readCounter(ctx) { cur ->
+            if (cur >= 0f) {
+                val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                val pb = p.getFloat("base_" + dayKey(-1), -1f)
+                val ed = p.edit()
+                if (pb >= 0f) {
+                    val total = if (cur >= pb) (cur - pb).toInt() else cur.toInt()
+                    ed.putInt("total_" + dayKey(-1), total)
+                }
+                ed.putFloat("base_" + dayKey(0), cur)
+                ed.apply()
+            }
+            scheduleMidnight(ctx)
+            done()
+        }
+    }
+
+    fun scheduleMidnight(ctx: Context) {
+        val c = Calendar.getInstance()
+        c.add(Calendar.DAY_OF_YEAR, 1)
+        c.set(Calendar.HOUR_OF_DAY, 0)
+        c.set(Calendar.MINUTE, 0)
+        c.set(Calendar.SECOND, 20)
+        c.set(Calendar.MILLISECOND, 0)
+        val am = ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val i = Intent(ctx, ZikrAlarmReceiver::class.java)
+        i.setAction("ZIKR_MIDNIGHT")
+        val pi = PendingIntent.getBroadcast(ctx, 7003, i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        try {
+            if (ZikrScheduler.canExact(ctx)) {
+                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, c.timeInMillis, pi)
+            } else {
+                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, c.timeInMillis, pi)
+            }
+        } catch (e: SecurityException) {
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, c.timeInMillis, pi)
+        }
+    }
+}
+`;
+
 FILES.ZikrBootReceiver = String.raw`package __PKG__
 
 import android.content.BroadcastReceiver
@@ -271,6 +389,10 @@ class ZikrBootReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent?) {
         try {
             ZikrScheduler.scheduleNext(ctx)
+        } catch (e: Exception) {
+        }
+        try {
+            ZikrSteps.scheduleMidnight(ctx)
         } catch (e: Exception) {
         }
     }
@@ -494,6 +616,34 @@ class ZikrSpeakerModule(private val rc: ReactApplicationContext) : ReactContextB
         try {
             ZikrScheduler.cancelAll(rc)
             p.resolve(true)
+        } catch (e: Exception) {
+            p.reject("ERR", e.message)
+        }
+    }
+
+    private var midSet = false
+
+    @ReactMethod
+    fun getSteps(p: Promise) {
+        try {
+            if (!midSet) {
+                midSet = true
+                ZikrSteps.scheduleMidnight(rc)
+            }
+            ZikrSteps.readCounter(rc) { cur ->
+                val m = Arguments.createMap()
+                if (cur < 0f) {
+                    m.putBoolean("ok", false)
+                    m.putInt("today", 0)
+                    m.putInt("yesterday", -1)
+                } else {
+                    val r = ZikrSteps.compute(rc, cur)
+                    m.putBoolean("ok", true)
+                    m.putInt("today", r[0])
+                    m.putInt("yesterday", r[1])
+                }
+                p.resolve(m)
+            }
         } catch (e: Exception) {
             p.reject("ERR", e.message)
         }

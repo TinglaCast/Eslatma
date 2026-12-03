@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { View, Text, Image, Pressable, AppState, ScrollView, Platform } from 'react-native';
+import { View, Text, Image, Pressable, AppState, ScrollView, Platform, Keyboard, TextInput, findNodeHandle } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -8,14 +8,15 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
 import { C, SERIF } from './ui';
 import { tr, rtl, LANGS, LNAME } from './i18n';
-import { KEY, loadState, applyAll, expireAlarms } from './logic';
+import { KEY, loadState, applyAll, expireAlarms, detectLocation } from './logic';
 import { HomeScreen, PrayerScreen } from './screens1';
-import { TasbehScreen, TimeScreen, ZikrScreen } from './screens2';
+import { TasbehScreen, TimeScreen, ZikrScreen, StepsScreen } from './screens2';
 
 const TABS = [
   ['home', 'tHome', 'home'],
   ['prayer', 'tPrayer', 'moon'],
   ['tasbeh', 'tTasbeh', 'ellipse'],
+  ['steps', 'tSteps', 'walk'],
   ['time', 'tTime', 'alarm'],
   ['zikr', 'tZikr', 'notifications'],
 ];
@@ -35,11 +36,36 @@ function Root() {
   const [st, setSt] = useState(null);
   const [tab, setTab] = useState('home');
   const [tick, setTick] = useState(0);
+  const [kb, setKb] = useState(0);
   const asked = useRef(false);
+  const scrollRef = useRef(null);
+  const contentRef = useRef(null);
+
+  useEffect(() => {
+    const a = Keyboard.addListener('keyboardDidShow', (e) => {
+      setKb(e.endCoordinates.height);
+      setTimeout(() => {
+        try {
+          const inp = TextInput.State.currentlyFocusedInput && TextInput.State.currentlyFocusedInput();
+          if (inp && contentRef.current && scrollRef.current) {
+            inp.measureLayout(findNodeHandle(contentRef.current), (x, y) => {
+              scrollRef.current.scrollTo({ y: Math.max(0, y - 160), animated: true });
+            }, () => {});
+          }
+        } catch (er) {}
+      }, 150);
+    });
+    const b = Keyboard.addListener('keyboardDidHide', () => setKb(0));
+    return () => { a.remove(); b.remove(); };
+  }, []);
 
   useEffect(() => {
     (async () => {
-      const s = expireAlarms(await loadState());
+      let s = expireAlarms(await loadState());
+      try {
+        const l = await detectLocation(s.loc.id !== 'gps');
+        if (l && !l.error) s = { ...s, loc: l };
+      } catch (e) {}
       setSt(s);
       try { await Notifications.cancelAllScheduledNotificationsAsync(); } catch (e) {}
     })();
@@ -75,6 +101,10 @@ function Root() {
       if (s === 'active') {
         setSt((prev) => (prev ? expireAlarms(prev) : prev));
         setTick((x) => x + 1);
+        detectLocation(false).then((l) => {
+          if (!l || l.error) return;
+          setSt((prev) => (prev && (prev.loc.id !== 'gps' || Math.abs(prev.loc.lat - l.lat) > 0.05 || Math.abs(prev.loc.lon - l.lon) > 0.05) ? { ...prev, loc: l } : prev));
+        }).catch(() => {});
       }
     });
     return () => sub.remove();
@@ -90,7 +120,7 @@ function Root() {
   const props = { st, set, t, align, dir };
 
   return (
-    <View style={{ flex: 1, backgroundColor: C.bg }}>
+    <View style={{ flex: 1, backgroundColor: C.bg, paddingBottom: kb }}>
       <StatusBar style="light" />
       <LinearGradient colors={['#1B1608', C.bg]} style={{ paddingTop: insets.top + 8, paddingBottom: 10, paddingHorizontal: 16 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -109,26 +139,29 @@ function Root() {
         </View>
       </LinearGradient>
 
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingBottom: 24 }} keyboardShouldPersistTaps="handled">
+      <ScrollView ref={scrollRef} style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingBottom: 24 }} keyboardShouldPersistTaps="handled">
+        <View ref={contentRef} collapsable={false}>
         {tab === 'home' ? <HomeScreen {...props} goTab={setTab} /> : null}
         {tab === 'prayer' ? <PrayerScreen {...props} /> : null}
         {tab === 'tasbeh' ? <TasbehScreen {...props} /> : null}
+        {tab === 'steps' ? <StepsScreen {...props} /> : null}
         {tab === 'time' ? <TimeScreen {...props} /> : null}
         {tab === 'zikr' ? <ZikrScreen {...props} /> : null}
+        </View>
       </ScrollView>
 
-      <View style={{ flexDirection: 'row', backgroundColor: '#101014', borderTopWidth: 1, borderTopColor: '#3A3118', paddingBottom: Math.max(insets.bottom, 6), paddingTop: 6 }}>
+      {kb > 0 ? null : <View style={{ flexDirection: 'row', backgroundColor: '#101014', borderTopWidth: 1, borderTopColor: '#3A3118', paddingBottom: Math.max(insets.bottom, 6), paddingTop: 6 }}>
         {TABS.map(([k, lk, icon]) => {
           const a = tab === k;
           return (
             <Pressable key={k} onPress={() => setTab(k)} style={{ flex: 1, alignItems: 'center', paddingVertical: 4 }}>
               <View style={{ height: 3, width: 24, borderRadius: 2, backgroundColor: a ? C.gold : 'transparent', marginBottom: 5 }} />
               <Ionicons name={icon} size={22} color={a ? C.gold : C.sub} />
-              <Text style={{ color: a ? C.gold : C.sub, fontSize: 11, marginTop: 2, fontWeight: a ? '700' : '500' }}>{t(lk)}</Text>
+              <Text numberOfLines={1} adjustsFontSizeToFit style={{ color: a ? C.gold : C.sub, fontSize: 11, marginTop: 2, fontWeight: a ? '700' : '500', paddingHorizontal: 2 }}>{t(lk)}</Text>
             </Pressable>
           );
         })}
-      </View>
+      </View>}
     </View>
   );
 }

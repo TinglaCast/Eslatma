@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { NativeModules } from 'react-native';
-import { Coordinates, CalculationMethod, PrayerTimes, Madhab, Qibla } from 'adhan';
+import { Coordinates, CalculationMethod, PrayerTimes, Madhab, Qibla, HighLatitudeRule } from 'adhan';
+import * as Location from 'expo-location';
 import { DZ_IDS, DZ_NEW_IDS, DZ, zikrText, speechText, tr } from './i18n';
 
 export const Z = NativeModules.ZikrSpeaker || null;
@@ -54,7 +55,7 @@ export const defaultState = () => ({
   lang: 'uz', voiceOn: false, repeat: 1,
   goal: 100, count: 0, daily: { date: todayStr(), n: 0 },
   prayerOn: false, prayerSel: { fajr: true, sunrise: false, dhuhr: true, asr: true, maghrib: true, isha: true },
-  method: 'mwl', hanafi: true, loc: { id: 'tashkent', lat: 41.2995, lon: 69.2401 },
+  method: 'mwl', hanafi: true, loc: { id: 'default', lat: 41.2995, lon: 69.2401, country: 'Özbekiston', city: 'Toshkent' }, stepGoal: 8000,
   alarms: [], notes: [], ramAdj: 0, cycle: 33, rounds: 0, total: 0, haptics: true,
 });
 
@@ -89,8 +90,45 @@ export function getPrayerTimes(loc, date, method, hanafi) {
   const fn = CalculationMethod[M[method] || 'MuslimWorldLeague'] || CalculationMethod.MuslimWorldLeague;
   const params = fn();
   params.madhab = hanafi ? Madhab.Hanafi : Madhab.Shafi;
-  const pt = new PrayerTimes(new Coordinates(loc.lat, loc.lon), date, params);
+  const coords = new Coordinates(loc.lat, loc.lon);
+  try { if (HighLatitudeRule && HighLatitudeRule.recommended) params.highLatitudeRule = HighLatitudeRule.recommended(coords); } catch (e) {}
+  const pt = new PrayerTimes(coords, date, params);
   return { fajr: pt.fajr, sunrise: pt.sunrise, dhuhr: pt.dhuhr, asr: pt.asr, maghrib: pt.maghrib, isha: pt.isha };
+}
+
+export function locLabel(loc, lang) {
+  const parts = [loc.country, loc.city].filter(Boolean);
+  if (parts.length) return parts.join(', ');
+  const c = CITIES.find((x) => x.id === loc.id);
+  if (c) return cityName(c, lang);
+  return loc.lat.toFixed(2) + ', ' + loc.lon.toFixed(2);
+}
+
+export async function detectLocation(ask) {
+  try {
+    let p = await Location.getForegroundPermissionsAsync();
+    if (p.status !== 'granted') {
+      if (!ask) return null;
+      p = await Location.requestForegroundPermissionsAsync();
+      if (p.status !== 'granted') return { error: 'perm' };
+    }
+    let pos = await Location.getLastKnownPositionAsync({ maxAge: 1800000 });
+    if (!pos) pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Low });
+    const lat = pos.coords.latitude;
+    const lon = pos.coords.longitude;
+    let country = '';
+    let city = '';
+    try {
+      const r = await Location.reverseGeocodeAsync({ latitude: lat, longitude: lon });
+      if (r && r[0]) {
+        country = r[0].country || '';
+        city = r[0].city || r[0].subregion || r[0].region || r[0].district || '';
+      }
+    } catch (e) {}
+    return { id: 'gps', lat, lon, country, city };
+  } catch (e) {
+    return { error: 'fail' };
+  }
 }
 
 export const qiblaBearing = (loc) => Qibla(new Coordinates(loc.lat, loc.lon));

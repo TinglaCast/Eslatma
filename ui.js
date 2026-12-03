@@ -1,5 +1,5 @@
-import React from 'react';
-import { View, Text, Pressable, TextInput, Platform } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { View, Text, Pressable, TextInput, Platform, Keyboard } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import { Ionicons } from '@expo/vector-icons';
@@ -155,4 +155,26 @@ export function Field(props) {
 
 export function Row({ dir = 'row', style, children }) {
   return <View style={[{ flexDirection: dir, alignItems: 'center', justifyContent: 'space-between' }, style]}>{children}</View>;
+}
+
+export function useKeyboard() {
+  const [h, setH] = useState(0);
+  useEffect(() => {
+    const a = Keyboard.addListener('keyboardDidShow', (e) => setH(e.endCoordinates.height));
+    const b = Keyboard.addListener('keyboardDidHide', () => setH(0));
+    return () => { a.remove(); b.remove(); };
+  }, []);
+  return h;
+}
+
+export function QuoteCard({ text, src, align = 'center', gold = true }) {
+  return (
+    <Card gold={gold}>
+      <View style={{ alignItems: 'center' }}>
+        <Text style={{ color: C.gold, fontFamily: SERIF, fontSize: 40, lineHeight: 40, height: 28 }}>{'\u201C'}</Text>
+        <Text style={{ color: C.text, fontFamily: SERIF, fontStyle: 'italic', fontSize: 16, lineHeight: 24, textAlign: 'center', marginTop: 6 }}>{text}</Text>
+        {src ? <Text style={{ color: C.goldDark, fontSize: 12, marginTop: 8 }}>{src}</Text> : null}
+      </View>
+    </Card>
+  );
 }
