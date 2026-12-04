@@ -203,6 +203,11 @@ class ZikrAlarmReceiver : BroadcastReceiver() {
             fire(ctx)
         } else if (action == "ZIKR_STOP") {
             stop(ctx, intent!!.getIntExtra("nid", 0))
+        } else if (action == "ZIKR_STEPSAMPLE") {
+            val pr2 = goAsync()
+            ZikrSteps.sample(ctx) {
+                try { pr2.finish() } catch (e: Exception) {}
+            }
         } else if (action == "ZIKR_MIDNIGHT") {
             val pr = goAsync()
             ZikrSteps.midnight(ctx) {
@@ -324,34 +329,48 @@ object ZikrSteps {
         }, 3000L)
     }
 
-    fun compute(ctx: Context, cur: Float): IntArray {
+    private fun addSteps(ctx: Context, cur: Float, key: String, guard: Boolean): Int {
         val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val key = "base_" + dayKey(0)
-        var base = p.getFloat(key, -1f)
-        if (base < 0f || cur < base) {
-            base = if (base >= 0f) 0f else cur
-            p.edit().putFloat(key, base).apply()
+        val lastCur = p.getFloat("last_cur", -1f)
+        var acc = p.getInt("acc_" + key, 0)
+        if (lastCur >= 0f) {
+            val d = if (cur >= lastCur) cur - lastCur else cur
+            if (d > 0f && !guard) acc += d.toInt()
         }
-        val today = (cur - base).toInt()
-        val y = p.getInt("total_" + dayKey(-1), -1)
-        return intArrayOf(if (today < 0) 0 else today, y)
+        p.edit().putInt("acc_" + key, acc).putFloat("last_cur", cur).putLong("last_t", System.currentTimeMillis()).apply()
+        return acc
+    }
+
+    fun read(ctx: Context, cur: Float, guard: Boolean): IntArray {
+        val acc = addSteps(ctx, cur, dayKey(0), guard)
+        val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        return intArrayOf(acc, p.getInt("acc_" + dayKey(-1), -1))
+    }
+
+    fun sample(ctx: Context, done: () -> Unit) {
+        readCounter(ctx) { cur ->
+            if (cur >= 0f) addSteps(ctx, cur, dayKey(0), false)
+            scheduleSample(ctx)
+            done()
+        }
     }
 
     fun midnight(ctx: Context, done: () -> Unit) {
         readCounter(ctx) { cur ->
-            if (cur >= 0f) {
-                val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                val pb = p.getFloat("base_" + dayKey(-1), -1f)
-                val ed = p.edit()
-                if (pb >= 0f) {
-                    val total = if (cur >= pb) (cur - pb).toInt() else cur.toInt()
-                    ed.putInt("total_" + dayKey(-1), total)
-                }
-                ed.putFloat("base_" + dayKey(0), cur)
-                ed.apply()
-            }
+            if (cur >= 0f) addSteps(ctx, cur, dayKey(-1), false)
             scheduleMidnight(ctx)
             done()
+        }
+    }
+
+    fun scheduleSample(ctx: Context) {
+        val am = ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val i = Intent(ctx, ZikrAlarmReceiver::class.java)
+        i.setAction("ZIKR_STEPSAMPLE")
+        val pi = PendingIntent.getBroadcast(ctx, 7004, i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        try {
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, System.currentTimeMillis() + 600000L, pi)
+        } catch (e: Exception) {
         }
     }
 
@@ -393,6 +412,7 @@ class ZikrBootReceiver : BroadcastReceiver() {
         }
         try {
             ZikrSteps.scheduleMidnight(ctx)
+            ZikrSteps.scheduleSample(ctx)
         } catch (e: Exception) {
         }
     }
@@ -585,11 +605,18 @@ class ZikrSpeakService : Service(), TextToSpeech.OnInitListener {
 
 FILES.ZikrSpeakerModule = String.raw`package __PKG__
 
+import android.content.Context
 import android.content.Intent
+import android.hardware.GeomagneticField
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.speech.tts.TextToSpeech
+import com.facebook.react.modules.core.DeviceEventManagerModule
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
@@ -621,14 +648,99 @@ class ZikrSpeakerModule(private val rc: ReactApplicationContext) : ReactContextB
         }
     }
 
+    private var csm: SensorManager? = null
+    private var cl: SensorEventListener? = null
+    private var lastEmit = 0L
+
+    private fun stopCompassInternal() {
+        try {
+            val m = csm
+            val l = cl
+            if (m != null && l != null) m.unregisterListener(l)
+        } catch (e: Exception) {
+        }
+        csm = null
+        cl = null
+    }
+
+    @ReactMethod
+    fun startCompass(lat: Double, lon: Double, p: Promise) {
+        try {
+            stopCompassInternal()
+            val m = rc.getSystemService(Context.SENSOR_SERVICE) as SensorManager
+            val s = m.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
+            if (s == null) {
+                p.resolve(false)
+                return
+            }
+            val decl = try {
+                GeomagneticField(lat.toFloat(), lon.toFloat(), 0f, System.currentTimeMillis()).declination
+            } catch (e: Exception) {
+                0f
+            }
+            var acc = 3
+            val r1 = FloatArray(9)
+            val r2 = FloatArray(9)
+            val o = FloatArray(3)
+            val l = object : SensorEventListener {
+                override fun onSensorChanged(e: SensorEvent) {
+                    val now = System.currentTimeMillis()
+                    if (now - lastEmit < 50L) return
+                    lastEmit = now
+                    SensorManager.getRotationMatrixFromVector(r1, e.values)
+                    if (Math.abs(r1[8]) < 0.7f) {
+                        SensorManager.remapCoordinateSystem(r1, SensorManager.AXIS_X, SensorManager.AXIS_Z, r2)
+                        SensorManager.getOrientation(r2, o)
+                    } else {
+                        SensorManager.getOrientation(r1, o)
+                    }
+                    var h = Math.toDegrees(o[0].toDouble()).toFloat() + decl
+                    h = ((h % 360f) + 360f) % 360f
+                    val mp = Arguments.createMap()
+                    mp.putDouble("heading", h.toDouble())
+                    mp.putInt("acc", acc)
+                    try {
+                        rc.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java).emit("zikrHeading", mp)
+                    } catch (ex: Exception) {
+                    }
+                }
+
+                override fun onAccuracyChanged(sensor: Sensor?, a: Int) {
+                    acc = a
+                }
+            }
+            m.registerListener(l, s, SensorManager.SENSOR_DELAY_GAME)
+            csm = m
+            cl = l
+            p.resolve(true)
+        } catch (e: Exception) {
+            p.resolve(false)
+        }
+    }
+
+    @ReactMethod
+    fun stopCompass(p: Promise) {
+        stopCompassInternal()
+        p.resolve(true)
+    }
+
+    @ReactMethod
+    fun addListener(name: String) {
+    }
+
+    @ReactMethod
+    fun removeListeners(count: Int) {
+    }
+
     private var midSet = false
 
     @ReactMethod
-    fun getSteps(p: Promise) {
+    fun getSteps(guard: Boolean, p: Promise) {
         try {
             if (!midSet) {
                 midSet = true
                 ZikrSteps.scheduleMidnight(rc)
+                ZikrSteps.scheduleSample(rc)
             }
             ZikrSteps.readCounter(rc) { cur ->
                 val m = Arguments.createMap()
@@ -637,7 +749,7 @@ class ZikrSpeakerModule(private val rc: ReactApplicationContext) : ReactContextB
                     m.putInt("today", 0)
                     m.putInt("yesterday", -1)
                 } else {
-                    val r = ZikrSteps.compute(rc, cur)
+                    val r = ZikrSteps.read(rc, cur, guard)
                     m.putBoolean("ok", true)
                     m.putInt("today", r[0])
                     m.putInt("yesterday", r[1])

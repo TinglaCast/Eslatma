@@ -6,7 +6,7 @@ import * as Haptics from 'expo-haptics';
 import { Ionicons } from '@expo/vector-icons';
 import { C, SERIF, Card, Title, Sw, Chip, Btn, Segmented, TimeInput, NumInput, Field, Row, pickDate, pickTime, useKeyboard, QuoteCard } from './ui';
 import { DAYS, fmtDate, zikrText, LANGS } from './i18n';
-import { Z, todayStr, nextAlarmTime, fmtTime, speechText } from './logic';
+import { Z, todayStr, nextAlarmTime, fmtTime, speechText, readSteps } from './logic';
 
 /* ---------------- TASBEH ---------------- */
 export function TasbehScreen({ st, set, t, align, dir }) {
@@ -435,7 +435,8 @@ export function StepsScreen({ st, set, t, align, dir }) {
       const has = await PermissionsAndroid.check(PERM);
       setPerm(has);
       if (!has) return;
-      setInfo(await Z.getSteps());
+      const r = await readSteps(false);
+      if (r) setInfo(r);
     } catch (e) {}
   }
   async function ask() {
@@ -518,6 +519,7 @@ export function StepsScreen({ st, set, t, align, dir }) {
           <Text style={{ color: C.text, fontSize: 15, flexShrink: 1 }}>{t('stepGoal')}</Text>
           <NumInput value={goal} onChange={(v) => set({ stepGoal: v })} min={1000} max={50000} step={500} />
         </Row>
+        <Text style={{ color: C.sub, fontSize: 12, marginTop: 12, textAlign: align }}>{t('stepHint')}</Text>
       </Card>
     </View>
   );

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { View, Text, Image, Pressable, AppState, ScrollView, Platform, Keyboard, TextInput, findNodeHandle } from 'react-native';
+import { View, Text, Image, Pressable, AppState, ScrollView, Platform, Keyboard, TextInput, findNodeHandle, PermissionsAndroid } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -8,7 +8,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
 import { C, SERIF } from './ui';
 import { tr, rtl, LANGS, LNAME } from './i18n';
-import { KEY, loadState, applyAll, expireAlarms, detectLocation } from './logic';
+import { KEY, loadState, applyAll, expireAlarms, detectLocation, startWalkDetector, stopWalkDetector, readSteps } from './logic';
 import { HomeScreen, PrayerScreen } from './screens1';
 import { TasbehScreen, TimeScreen, ZikrScreen, StepsScreen } from './screens2';
 
@@ -59,15 +59,18 @@ function Root() {
     return () => { a.remove(); b.remove(); };
   }, []);
 
+  const [ready, setReady] = useState(false);
+
   useEffect(() => {
     (async () => {
-      let s = expireAlarms(await loadState());
-      try {
-        const l = await detectLocation(s.loc.id !== 'gps');
-        if (l && !l.error) s = { ...s, loc: l };
-      } catch (e) {}
+      const s = expireAlarms(await loadState());
       setSt(s);
       try { await Notifications.cancelAllScheduledNotificationsAsync(); } catch (e) {}
+      try {
+        const l = await Promise.race([detectLocation(s.loc.id !== 'gps'), new Promise((r) => setTimeout(() => r(null), 15000))]);
+        if (l && !l.error) setSt((prev) => (prev ? { ...prev, loc: l } : prev));
+      } catch (e) {}
+      setReady(true);
     })();
   }, []);
 
@@ -86,7 +89,7 @@ function Root() {
   }, [st, tick]);
 
   useEffect(() => {
-    if (!st) return undefined;
+    if (!st || !ready) return undefined;
     const id = setTimeout(async () => {
       const need = st.enabled || st.prayerOn || st.alarms.some((a) => a.on) || st.notes.some((n) => n.remindAt > Date.now());
       if (need && !asked.current) { asked.current = true; await ensurePerm(); }
@@ -94,7 +97,30 @@ function Root() {
     }, 700);
     return () => clearTimeout(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sig]);
+  }, [sig, ready]);
+
+  useEffect(() => {
+    const PERM = 'android.permission.ACTIVITY_RECOGNITION';
+    let timer = null;
+    const tickSteps = async (first) => {
+      try {
+        if (await PermissionsAndroid.check(PERM)) await readSteps(first);
+      } catch (e) {}
+    };
+    const on = () => {
+      startWalkDetector();
+      tickSteps(true);
+      if (!timer) timer = setInterval(() => tickSteps(false), 2000);
+    };
+    const off = async () => {
+      if (timer) { clearInterval(timer); timer = null; }
+      await tickSteps(false);
+      stopWalkDetector();
+    };
+    if (AppState.currentState === 'active') on();
+    const sub = AppState.addEventListener('change', (s) => { if (s === 'active') on(); else off(); });
+    return () => { sub.remove(); if (timer) clearInterval(timer); stopWalkDetector(); };
+  }, []);
 
   useEffect(() => {
     const sub = AppState.addEventListener('change', (s) => {

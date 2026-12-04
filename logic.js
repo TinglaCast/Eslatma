@@ -2,6 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { NativeModules } from 'react-native';
 import { Coordinates, CalculationMethod, PrayerTimes, Madhab, Qibla, HighLatitudeRule } from 'adhan';
 import * as Location from 'expo-location';
+import { Accelerometer } from 'expo-sensors';
 import { DZ_IDS, DZ_NEW_IDS, DZ, zikrText, speechText, tr } from './i18n';
 
 export const Z = NativeModules.ZikrSpeaker || null;
@@ -113,7 +114,14 @@ export async function detectLocation(ask) {
       if (p.status !== 'granted') return { error: 'perm' };
     }
     let pos = await Location.getLastKnownPositionAsync({ maxAge: 1800000 });
-    if (!pos) pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Low });
+    if (!pos) {
+      const on = await Location.hasServicesEnabledAsync();
+      if (!on) return { error: 'off' };
+      pos = await Promise.race([
+        Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Low, mayShowUserSettingsDialog: false }),
+        new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 10000)),
+      ]);
+    }
     const lat = pos.coords.latitude;
     const lon = pos.coords.longitude;
     let country = '';
@@ -299,6 +307,59 @@ export async function applyAll(st) {
   try {
     await Z.scheduleAll(JSON.stringify(buildAllItems(st)));
   } catch (e) {}
+}
+
+// ---- Yurishni aniqlash (qadam faqat yurganda sanalishi uchun) ----
+const W = { sub: null, buf: [], base: 1, lastEval: 0, lastWalk: 0 };
+
+function evalWalk(t) {
+  const b = W.buf;
+  if (b.length < 20) return;
+  const peaks = [];
+  for (let i = 1; i < b.length - 1; i++) {
+    const v = b[i][1];
+    if (v > 0.12 && v >= b[i - 1][1] && v > b[i + 1][1]) {
+      if (!peaks.length || b[i][0] - peaks[peaks.length - 1] > 330) peaks.push(b[i][0]);
+    }
+  }
+  if (peaks.length < 3) return;
+  const iv = [];
+  for (let i = 1; i < peaks.length; i++) iv.push(peaks[i] - peaks[i - 1]);
+  const mn = Math.min(...iv);
+  const mx = Math.max(...iv);
+  if (mn >= 330 && mx <= 1100 && mx - mn < 400) W.lastWalk = t;
+}
+
+export function startWalkDetector() {
+  if (W.sub) return;
+  try {
+    Accelerometer.setUpdateInterval(40);
+    W.sub = Accelerometer.addListener((d) => {
+      const t = Date.now();
+      const m = Math.sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
+      W.base = W.base * 0.92 + m * 0.08;
+      W.buf.push([t, m - W.base]);
+      while (W.buf.length && t - W.buf[0][0] > 2600) W.buf.shift();
+      if (t - W.lastEval > 250) { W.lastEval = t; evalWalk(t); }
+    });
+  } catch (e) {}
+}
+
+export function stopWalkDetector() {
+  if (W.sub) { W.sub.remove(); W.sub = null; }
+  W.buf = [];
+}
+
+export const isWalking = () => Date.now() - W.lastWalk < 4000;
+
+// first=true: telefon cho‘ntakda/orqa fonda yurgan qadamlar to‘liq qabul qilinadi
+export async function readSteps(first) {
+  if (!Z || !Z.getSteps) return null;
+  try {
+    return await Z.getSteps(first ? false : !isWalking());
+  } catch (e) {
+    return null;
+  }
 }
 
 export { zikrText, speechText, DZ };

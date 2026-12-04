@@ -62,6 +62,8 @@ const S = {
     account: "Hisob-kitob qilinmasingizdan oldin özingizni özingiz hisob-kitob qiling!",
     location: "Joylaşuv",
     refresh: "Yangilaş",
+    gpsOff: "Telefonda joylaşuv (GPS) öçiq. Uni yoqing va qayta urining",
+    stepHint: "Qadam faqat yurganda sanaladi. Telefon qimirlasa yoki silkitilsa hisobga olinmaydi",
   },
   ar: {
     app: 'Eslatma',
@@ -108,6 +110,8 @@ const S = {
     account: "حاسِبوا أنفسكم قبل أن تُحاسَبوا!",
     location: "الموقع",
     refresh: "تحديث",
+    gpsOff: "خدمة الموقع (GPS) مغلقة. فعّلها وحاول مرة أخرى",
+    stepHint: "تُحتسب الخطوات عند المشي فقط، ولا تُحتسب حركة الهاتف أو هزّه",
   },
   ru: {
     app: 'Eslatma',
@@ -154,6 +158,8 @@ const S = {
     account: "Оценивайте себя прежде, чем вас призовут к ответу!",
     location: "Местоположение",
     refresh: "Обновить",
+    gpsOff: "Геолокация (GPS) выключена. Включите её и повторите",
+    stepHint: "Шаги считаются только при ходьбе. Движение или встряхивание телефона не учитывается",
   },
   en: {
     app: 'Eslatma',
@@ -200,6 +206,8 @@ const S = {
     account: "Take account of yourselves before you are taken to account!",
     location: "Location",
     refresh: "Refresh",
+    gpsOff: "Location (GPS) is off. Turn it on and try again",
+    stepHint: "Steps are counted only while walking. Moving or shaking the phone is ignored",
   },
 };
 
