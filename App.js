@@ -11,6 +11,7 @@ import { tr, rtl, LANGS, LNAME } from './i18n';
 import { KEY, loadState, applyAll, expireAlarms, detectLocation, startWalkDetector, stopWalkDetector, readSteps } from './logic';
 import { HomeScreen, PrayerScreen } from './screens1';
 import { TasbehScreen, TimeScreen, ZikrScreen, StepsScreen } from './screens2';
+import Splash from './splash';
 
 const TABS = [
   ['home', 'tHome', 'home'],
@@ -37,6 +38,7 @@ function Root() {
   const [tab, setTab] = useState('home');
   const [tick, setTick] = useState(0);
   const [kb, setKb] = useState(0);
+  const [showSplash, setShowSplash] = useState(true);
   const asked = useRef(false);
   const scrollRef = useRef(null);
   const contentRef = useRef(null);
@@ -138,7 +140,8 @@ function Root() {
 
   const lang = st ? st.lang : 'uz';
   const t = useCallback((k, v) => tr(lang, k, v), [lang]);
-  if (!st) return <View style={{ flex: 1, backgroundColor: C.bg }} />;
+  const splashEl = showSplash ? <Splash key="splash" lang={lang} onDone={() => setShowSplash(false)} /> : null;
+  if (!st) return <View style={{ flex: 1, backgroundColor: C.bg }}>{null}{splashEl}</View>;
 
   const isAr = rtl(lang);
   const align = isAr ? 'right' : 'left';
@@ -146,6 +149,7 @@ function Root() {
   const props = { st, set, t, align, dir };
 
   return (
+    <View style={{ flex: 1, backgroundColor: C.bg }}>
     <View style={{ flex: 1, backgroundColor: C.bg, paddingBottom: kb }}>
       <StatusBar style="light" />
       <LinearGradient colors={['#1B1608', C.bg]} style={{ paddingTop: insets.top + 8, paddingBottom: 10, paddingHorizontal: 16 }}>
@@ -188,6 +192,8 @@ function Root() {
           );
         })}
       </View>}
+    </View>
+    {splashEl}
     </View>
   );
 }

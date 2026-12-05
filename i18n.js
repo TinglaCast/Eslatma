@@ -66,6 +66,8 @@ const S = {
     stepHint: "Qadam faqat yurganda sanaladi. Telefon qimirlasa yoki silkitilsa hisobga olinmaydi",
     azan: "Azon ovozi",
     cueVoice: "Ovozli eslatma (qisqa gap)",
+    splashText: "Va eslatgin. Albatta, eslatiş möminlarga manfaat berur.",
+    splashRef: "Zariyat surasi, 55-oyat",
   },
   ar: {
     app: 'Eslatma',
@@ -116,6 +118,8 @@ const S = {
     stepHint: "تُحتسب الخطوات عند المشي فقط، ولا تُحتسب حركة الهاتف أو هزّه",
     azan: "صوت الأذان",
     cueVoice: "تذكير صوتي (جملة قصيرة)",
+    splashText: "",
+    splashRef: "الذاريات: ٥٥",
   },
   ru: {
     app: 'Eslatma',
@@ -166,6 +170,8 @@ const S = {
     stepHint: "Шаги считаются только при ходьбе. Движение или встряхивание телефона не учитывается",
     azan: "Звук азана",
     cueVoice: "Голосовое напоминание (фраза)",
+    splashText: "И напоминай, ведь напоминание приносит пользу верующим.",
+    splashRef: "Сура аз-Зарият, 55",
   },
   en: {
     app: 'Eslatma',
@@ -216,6 +222,8 @@ const S = {
     stepHint: "Steps are counted only while walking. Moving or shaking the phone is ignored",
     azan: "Azan sound",
     cueVoice: "Voice reminder (short phrase)",
+    splashText: "And remind, for indeed, the reminder benefits the believers.",
+    splashRef: "Adh-Dhariyat, 55",
   },
 };
 
