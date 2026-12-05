@@ -1,10 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { View, Text, Pressable, Alert } from 'react-native';
+import { View, Text, Pressable, Alert, Animated, Easing, NativeModules, NativeEventEmitter } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Circle, Line, Polygon, Text as SvgText, G } from 'react-native-svg';
 import * as Location from 'expo-location';
 import * as Haptics from 'expo-haptics';
-import { Accelerometer, Magnetometer } from 'expo-sensors';
 import { Ionicons } from '@expo/vector-icons';
 import { C, SERIF, Card, Title, Sw, Chip, Btn, Row, QuoteCard } from './ui';
 import { fmtDate } from './i18n';
@@ -138,105 +137,83 @@ export function HomeScreen({ st, set, t, align, dir, goTab }) {
   );
 }
 
-function Compass({ loc, t, align }) {
-  const q = qiblaBearing(loc);
-  const [h, setH] = useState(0);
-  const [weak, setWeak] = useState(false);
-  const [ok, setOk] = useState(true);
-  const acc = useRef(null);
-  const mag = useRef(null);
-  const hr = useRef(null);
-  const decl = useRef(0);
-  const was = useRef(false);
-
-  useEffect(() => {
-    let alive = true;
-    let sa = null;
-    let sm = null;
-    (async () => {
-      try {
-        await Location.requestForegroundPermissionsAsync();
-        const hd = await Location.getHeadingAsync();
-        if (alive && hd.trueHeading >= 0 && hd.magHeading >= 0) decl.current = ((hd.trueHeading - hd.magHeading + 540) % 360) - 180;
-      } catch (e) {}
-    })();
-    try {
-      Magnetometer.isAvailableAsync().then((a) => { if (!a && alive) setOk(false); }).catch(() => {});
-      Accelerometer.setUpdateInterval(40);
-      Magnetometer.setUpdateInterval(40);
-      sa = Accelerometer.addListener((d) => {
-        const v = [d.x, d.y, d.z];
-        acc.current = acc.current ? acc.current.map((p, i) => p + 0.12 * (v[i] - p)) : v;
-      });
-      sm = Magnetometer.addListener((d) => {
-        const v = [d.x, d.y, d.z];
-        mag.current = mag.current ? mag.current.map((p, i) => p + 0.15 * (v[i] - p)) : v;
-        const a = acc.current;
-        const e = mag.current;
-        if (!a) return;
-        const al = Math.sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]);
-        if (al < 0.1) return;
-        const ax = a[0] / al, ay = a[1] / al, az = a[2] / al;
-        let hx = e[1] * az - e[2] * ay;
-        let hy = e[2] * ax - e[0] * az;
-        let hz = e[0] * ay - e[1] * ax;
-        const nh = Math.sqrt(hx * hx + hy * hy + hz * hz);
-        if (nh < 1) return;
-        hx /= nh; hy /= nh; hz /= nh;
-        const my = az * hx - ax * hz;
-        const deg = ((Math.atan2(hy, my) * 180) / Math.PI + decl.current + 360) % 360;
-        if (hr.current === null) hr.current = deg;
-        else {
-          const dd = ((deg - hr.current + 540) % 360) - 180;
-          hr.current = (hr.current + dd * 0.2 + 360) % 360;
-        }
-        setH(hr.current);
-        const mf = Math.sqrt(e[0] * e[0] + e[1] * e[1] + e[2] * e[2]);
-        setWeak(mf < 20 || mf > 70);
-      });
-    } catch (e) {
-      setOk(false);
-    }
-    return () => {
-      alive = false;
-      if (sa) sa.remove();
-      if (sm) sm.remove();
-    };
-  }, []);
-
-  const diff = Math.abs(((q - h + 540) % 360) - 180);
-  const aligned = diff < 4;
-  useEffect(() => {
-    if (aligned && !was.current) Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-    was.current = aligned;
-  }, [aligned]);
+const Dial = React.memo(function Dial({ q, col }) {
   const S = 280, c = 140, R = 112;
   const pos = (deg, r) => [c + r * Math.sin((deg * Math.PI) / 180), c - r * Math.cos((deg * Math.PI) / 180)];
   const [qx, qy] = pos(q, R);
+  return (
+    <Svg width={S} height={S} viewBox={'0 0 ' + S + ' ' + S}>
+      <Circle cx={c} cy={c} r={132} fill="#101015" stroke={C.goldDark} strokeWidth={2} />
+      <Circle cx={c} cy={c} r={92} fill="none" stroke="#2A2A33" strokeWidth={1} />
+      {Array.from({ length: 24 }).map((_, i) => {
+        const [x1, y1] = pos(i * 15, 124);
+        const [x2, y2] = pos(i * 15, i % 6 === 0 ? 112 : 118);
+        return <Line key={i} x1={x1} y1={y1} x2={x2} y2={y2} stroke={i % 6 === 0 ? C.gold : C.sub} strokeWidth={i % 6 === 0 ? 2 : 1} />;
+      })}
+      {[['N', 0], ['E', 90], ['S', 180], ['W', 270]].map(([l, d]) => {
+        const [x, y] = pos(d, 98);
+        return <SvgText key={l} x={x} y={y + 6} fill={l === 'N' ? C.danger : C.text} fontSize={18} fontWeight="bold" textAnchor="middle">{l}</SvgText>;
+      })}
+      <Line x1={c} y1={c} x2={qx} y2={qy} stroke={col} strokeWidth={2} strokeDasharray="4 4" />
+      <Circle cx={qx} cy={qy} r={13} fill={col} />
+      <Polygon points={(qx - 6) + ',' + (qy + 5) + ' ' + (qx + 6) + ',' + (qy + 5) + ' ' + qx + ',' + (qy - 7)} fill="#1A1405" />
+      <Circle cx={c} cy={c} r={5} fill={C.gold} />
+    </Svg>
+  );
+});
+
+function Compass({ loc, t, align }) {
+  const q = qiblaBearing(loc);
+  const rot = useRef(new Animated.Value(0)).current;
+  const cum = useRef(null);
+  const [aligned, setAligned] = useState(false);
+  const [weak, setWeak] = useState(false);
+  const [ok, setOk] = useState(true);
+  const was = useRef(false);
+
+  useEffect(() => {
+    const Zm = NativeModules.ZikrSpeaker;
+    if (!Zm || !Zm.startCompass) { setOk(false); return undefined; }
+    const em = new NativeEventEmitter(Zm);
+    const sub = em.addListener('zikrHeading', (e) => {
+      const h = e.heading;
+      if (cum.current === null) {
+        cum.current = h;
+        rot.setValue(-h);
+      } else {
+        const cur = ((cum.current % 360) + 360) % 360;
+        const d = ((h - cur + 540) % 360) - 180;
+        if (Math.abs(d) < 0.3) return;
+        cum.current += d * 0.4;
+        Animated.timing(rot, { toValue: -cum.current, duration: 70, easing: Easing.linear, useNativeDriver: true }).start();
+        if (Math.abs(cum.current) > 3600) { cum.current %= 360; rot.setValue(-cum.current); }
+      }
+      const hh = ((cum.current % 360) + 360) % 360;
+      const diff = Math.abs(((q - hh + 540) % 360) - 180);
+      const al = was.current ? diff < 6 : diff < 3;
+      if (al !== was.current) {
+        was.current = al;
+        setAligned(al);
+        if (al) Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+      }
+      setWeak((w) => { const nw = e.acc <= 1; return w === nw ? w : nw; });
+    });
+    Zm.startCompass(loc.lat, loc.lon).then((r) => { if (!r) setOk(false); }).catch(() => setOk(false));
+    return () => {
+      sub.remove();
+      try { Zm.stopCompass(); } catch (er) {}
+    };
+  }, [loc.lat, loc.lon, q]);
+
   const col = aligned ? C.green : C.gold;
+  const spin = rot.interpolate({ inputRange: [0, 360], outputRange: ['0deg', '360deg'] });
   if (!ok) return <Text style={{ color: C.danger, textAlign: align }}>{t('qiblaFail')}</Text>;
   return (
     <View style={{ alignItems: 'center' }}>
-      <View style={{ width: S, height: S, alignItems: 'center' }}>
-        <View style={{ width: S, height: S, transform: [{ rotate: -h + 'deg' }] }}>
-          <Svg width={S} height={S} viewBox={'0 0 ' + S + ' ' + S}>
-            <Circle cx={c} cy={c} r={132} fill="#101015" stroke={C.goldDark} strokeWidth={2} />
-            <Circle cx={c} cy={c} r={92} fill="none" stroke="#2A2A33" strokeWidth={1} />
-            {Array.from({ length: 24 }).map((_, i) => {
-              const [x1, y1] = pos(i * 15, 124);
-              const [x2, y2] = pos(i * 15, i % 6 === 0 ? 112 : 118);
-              return <Line key={i} x1={x1} y1={y1} x2={x2} y2={y2} stroke={i % 6 === 0 ? C.gold : C.sub} strokeWidth={i % 6 === 0 ? 2 : 1} />;
-            })}
-            {[['N', 0], ['E', 90], ['S', 180], ['W', 270]].map(([l, d]) => {
-              const [x, y] = pos(d, 98);
-              return <SvgText key={l} x={x} y={y + 6} fill={l === 'N' ? C.danger : C.text} fontSize={18} fontWeight="bold" textAnchor="middle">{l}</SvgText>;
-            })}
-            <Line x1={c} y1={c} x2={qx} y2={qy} stroke={col} strokeWidth={2} strokeDasharray="4 4" />
-            <Circle cx={qx} cy={qy} r={13} fill={col} />
-            <Polygon points={(qx - 6) + ',' + (qy + 5) + ' ' + (qx + 6) + ',' + (qy + 5) + ' ' + qx + ',' + (qy - 7)} fill="#1A1405" />
-            <Circle cx={c} cy={c} r={5} fill={C.gold} />
-          </Svg>
-        </View>
+      <View style={{ width: 280, height: 280, alignItems: 'center' }}>
+        <Animated.View style={{ width: 280, height: 280, transform: [{ rotate: spin }] }}>
+          <Dial q={q} col={col} />
+        </Animated.View>
         <View style={{ position: 'absolute', top: -4 }}>
           <Svg width={22} height={22} viewBox="0 0 22 22"><Polygon points="11,20 3,2 19,2" fill={col} /></Svg>
         </View>
@@ -259,6 +236,7 @@ export function PrayerScreen({ st, set, t, align, dir }) {
     const r = await detectLocation(true);
     if (!r) return;
     if (r.error === 'perm') { Alert.alert(t('permDenied')); return; }
+    if (r.error === 'off') { Alert.alert(t('gpsOff')); return; }
     if (r.error) { Alert.alert(t('locFail')); return; }
     set({ loc: r });
   }
@@ -296,6 +274,10 @@ export function PrayerScreen({ st, set, t, align, dir }) {
         <Row dir={dir}>
           <Text style={{ color: C.text, fontSize: 16, fontWeight: '600', flexShrink: 1 }}>{t('prayerNotif')}</Text>
           <Sw value={st.prayerOn} onValueChange={(v) => set({ prayerOn: v })} />
+        </Row>
+        <Row dir={dir} style={{ marginTop: 14 }}>
+          <Text style={{ color: C.text, fontSize: 15, flexShrink: 1 }}>{t('azan')}</Text>
+          <Sw value={st.azanOn !== false} onValueChange={(v) => set({ azanOn: v })} />
         </Row>
         <Text style={{ color: C.gold, fontFamily: SERIF, fontSize: 14, marginTop: 16, marginBottom: 8, textAlign: align }}>{t('method')}</Text>
         <View style={chipWrap}>

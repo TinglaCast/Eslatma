@@ -64,6 +64,8 @@ const S = {
     refresh: "Yangilaş",
     gpsOff: "Telefonda joylaşuv (GPS) öçiq. Uni yoqing va qayta urining",
     stepHint: "Qadam faqat yurganda sanaladi. Telefon qimirlasa yoki silkitilsa hisobga olinmaydi",
+    azan: "Azon ovozi",
+    cueVoice: "Ovozli eslatma (qisqa gap)",
   },
   ar: {
     app: 'Eslatma',
@@ -112,6 +114,8 @@ const S = {
     refresh: "تحديث",
     gpsOff: "خدمة الموقع (GPS) مغلقة. فعّلها وحاول مرة أخرى",
     stepHint: "تُحتسب الخطوات عند المشي فقط، ولا تُحتسب حركة الهاتف أو هزّه",
+    azan: "صوت الأذان",
+    cueVoice: "تذكير صوتي (جملة قصيرة)",
   },
   ru: {
     app: 'Eslatma',
@@ -160,6 +164,8 @@ const S = {
     refresh: "Обновить",
     gpsOff: "Геолокация (GPS) выключена. Включите её и повторите",
     stepHint: "Шаги считаются только при ходьбе. Движение или встряхивание телефона не учитывается",
+    azan: "Звук азана",
+    cueVoice: "Голосовое напоминание (фраза)",
   },
   en: {
     app: 'Eslatma',
@@ -208,6 +214,8 @@ const S = {
     refresh: "Refresh",
     gpsOff: "Location (GPS) is off. Turn it on and try again",
     stepHint: "Steps are counted only while walking. Moving or shaking the phone is ignored",
+    azan: "Azan sound",
+    cueVoice: "Voice reminder (short phrase)",
   },
 };
 

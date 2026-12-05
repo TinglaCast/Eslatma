@@ -377,6 +377,10 @@ export function ZikrScreen({ st, set, t, align, dir }) {
       </Card>
 
       <Card>
+        <Row dir={dir} style={{ marginBottom: 14 }}>
+          <Text style={[lab, { fontWeight: '700' }]}>{t('cueVoice')}</Text>
+          <Sw value={st.cueOn !== false} onValueChange={(v) => set({ cueOn: v })} />
+        </Row>
         <Row dir={dir}>
           <Text style={[lab, { fontWeight: '700' }]}>{t('voice')}</Text>
           <Sw value={st.voiceOn} onValueChange={(v) => set({ voiceOn: v })} />

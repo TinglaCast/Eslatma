@@ -57,7 +57,7 @@ export const defaultState = () => ({
   goal: 100, count: 0, daily: { date: todayStr(), n: 0 },
   prayerOn: false, prayerSel: { fajr: true, sunrise: false, dhuhr: true, asr: true, maghrib: true, isha: true },
   method: 'mwl', hanafi: true, loc: { id: 'default', lat: 41.2995, lon: 69.2401, country: 'Özbekiston', city: 'Toshkent' }, stepGoal: 8000,
-  alarms: [], notes: [], ramAdj: 0, cycle: 33, rounds: 0, total: 0, haptics: true,
+  alarms: [], notes: [], azanOn: true, cueOn: true, ramAdj: 0, cycle: 33, rounds: 0, total: 0, haptics: true,
 });
 
 export function migrate(raw) {
@@ -258,7 +258,9 @@ export function buildAllItems(st) {
       if (tm <= now + 5000 || inQuiet(st, tm)) continue;
       const z = on[Math.floor(tm / 60000) % on.length];
       const txt = zikrText(z, lang);
-      items.push(mk(tm, 'zikr', t('zikrTitle'), txt));
+      const zi = mk(tm, 'zikr', t('zikrTitle'), txt);
+      if (st.cueOn !== false) zi.cue = 'zikr_' + lang;
+      items.push(zi);
       if (++n >= 600) break;
     }
   }
@@ -271,7 +273,11 @@ export function buildAllItems(st) {
       PRAYERS.forEach((k) => {
         if (!st.prayerSel[k]) return;
         const tm = pt[k].getTime();
-        if (tm > now + 5000) items.push(mk(tm, 'prayer', t('p_' + k), t('prayerBody', { name: t('p_' + k) })));
+        if (tm > now + 5000) {
+          const pi = mk(tm, 'prayer', t('p_' + k), t('prayerBody', { name: t('p_' + k) }));
+          if (st.azanOn !== false && k !== 'sunrise') { pi.azan = true; pi.speak = false; }
+          items.push(pi);
+        }
       });
     }
   }

@@ -54,7 +54,11 @@ object ZikrNotify {
         ensureChannels(ctx)
         val kind = o.optString("kind")
         val speak = o.optBoolean("speak")
-        val ch = if (kind == "alarm") "zikr_alarm" else if (speak) "zikr_mute" else "zikr_sound"
+        val azan = o.optBoolean("azan")
+        val cue = o.optString("cue")
+        val hasCue = cue.isNotBlank() && ctx.resources.getIdentifier(cue, "raw", ctx.packageName) != 0
+        val quiet = speak || azan || hasCue
+        val ch = if (kind == "alarm") "zikr_alarm" else if (quiet) "zikr_mute" else "zikr_sound"
         var icon = ctx.resources.getIdentifier("notification_icon", "drawable", ctx.packageName)
         if (icon == 0) icon = ctx.applicationInfo.icon
         val launch = ctx.packageManager.getLaunchIntentForPackage(ctx.packageName) ?: Intent()
@@ -82,6 +86,9 @@ object ZikrNotify {
             b.setPriority(NotificationCompat.PRIORITY_DEFAULT)
             b.setCategory(NotificationCompat.CATEGORY_REMINDER)
             b.setAutoCancel(true)
+            if (azan) {
+                b.addAction(0, o.optString("stopLabel", "Stop"), actionPi(ctx, "ZIKR_STOP", o.toString(), nid, nid * 3 + 1))
+            }
         }
         return b.build()
     }
@@ -432,6 +439,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.speech.tts.TextToSpeech
@@ -445,6 +453,7 @@ class ZikrSpeakService : Service(), TextToSpeech.OnInitListener {
     private val waiting = ArrayList<JSONObject>()
     private val lastIds = HashSet<String>()
     private var player: MediaPlayer? = null
+    private val players = ArrayList<MediaPlayer>()
     private var fg = false
     private var active = 0
     private var counter = 0
@@ -481,14 +490,64 @@ class ZikrSpeakService : Service(), TextToSpeech.OnInitListener {
             ring()
             handler.postDelayed(ringStop, 60000L)
         }
-        val text = o.optString("speech", o.optString("body"))
-        if (o.optBoolean("speak") && text.isNotBlank()) {
+        val isAzan = o.optBoolean("azan")
+        if (isAzan) {
             active++
+            playRaw(resources.getIdentifier("azon", "raw", packageName)) { release() }
+        }
+        val text = o.optString("speech", o.optString("body"))
+        val wantSpeak = o.optBoolean("speak") && text.isNotBlank() && !isAzan
+        val startSpeak: () -> Unit = {
             if (tts == null) tts = TextToSpeech(this, this)
             if (ttsReady) doSpeak(o) else waiting.add(o)
         }
+        val cue = o.optString("cue")
+        var cueRes = 0
+        if (cue.isNotBlank() && o.optString("kind") == "zikr") cueRes = resources.getIdentifier(cue, "raw", packageName)
+        if (wantSpeak) active++
+        if (cueRes != 0) {
+            active++
+            playRaw(cueRes) {
+                release()
+                if (wantSpeak) startSpeak()
+            }
+        } else if (wantSpeak) {
+            startSpeak()
+        }
         checkDone()
         return START_NOT_STICKY
+    }
+
+    private fun playRaw(resId: Int, onDone: () -> Unit) {
+        try {
+            val afd = resources.openRawResourceFd(resId)
+            val mp = MediaPlayer()
+            mp.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .build()
+            )
+            mp.setWakeMode(applicationContext, PowerManager.PARTIAL_WAKE_LOCK)
+            mp.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+            afd.close()
+            mp.setOnCompletionListener {
+                try { it.release() } catch (e: Exception) {}
+                players.remove(it)
+                onDone()
+            }
+            mp.setOnErrorListener { m, _, _ ->
+                try { m.release() } catch (e: Exception) {}
+                players.remove(m)
+                onDone()
+                true
+            }
+            mp.prepare()
+            players.add(mp)
+            mp.start()
+        } catch (e: Exception) {
+            onDone()
+        }
     }
 
     override fun onInit(status: Int) {
@@ -595,6 +654,11 @@ class ZikrSpeakService : Service(), TextToSpeech.OnInitListener {
     override fun onDestroy() {
         handler.removeCallbacks(ringStop)
         stopRing()
+        for (m in players) {
+            try { m.stop() } catch (e: Exception) {}
+            try { m.release() } catch (e: Exception) {}
+        }
+        players.clear()
         try { tts?.stop() } catch (e: Exception) {}
         try { tts?.shutdown() } catch (e: Exception) {}
         tts = null
@@ -863,6 +927,12 @@ const withKotlin = (config) =>
       const pkg = cfg.android.package;
       const dir = path.join(cfg.modRequest.platformProjectRoot, 'app', 'src', 'main', 'java', ...pkg.split('.'));
       fs.mkdirSync(dir, { recursive: true });
+      const rawDir = path.join(cfg.modRequest.platformProjectRoot, 'app', 'src', 'main', 'res', 'raw');
+      fs.mkdirSync(rawDir, { recursive: true });
+      for (const n of ['azon', 'zikr_uz', 'zikr_ar', 'zikr_ru', 'zikr_en']) {
+        const src = path.join(cfg.modRequest.projectRoot, n + '.mp3');
+        if (fs.existsSync(src)) fs.copyFileSync(src, path.join(rawDir, n + '.mp3'));
+      }
       for (const name of Object.keys(FILES)) {
         fs.writeFileSync(path.join(dir, name + '.kt'), FILES[name].split('__PKG__').join(pkg));
       }
