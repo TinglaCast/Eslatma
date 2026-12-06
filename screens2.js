@@ -139,6 +139,21 @@ export function TimeScreen({ st, set, t, align, dir }) {
   const kb = useKeyboard();
   const insets = useSafeAreaInsets();
   const sheetPad = (kb > 0 ? 0 : insets.bottom) + 24;
+  const [tonesOpen, setTonesOpen] = useState(false);
+  const [tones, setTones] = useState([]);
+  const curTone = st.alarmTone && st.alarmTone.uri ? st.alarmTone : { uri: '', title: '' };
+  function openTones() {
+    setTonesOpen(true);
+    if (Z && Z.listRingtones) Z.listRingtones().then((l) => setTones(l || [])).catch(() => {});
+  }
+  function closeTones() {
+    try { Z && Z.stopPreview && Z.stopPreview(); } catch (e) {}
+    setTonesOpen(false);
+  }
+  function pickTone(uri, title) {
+    set({ alarmTone: { uri, title } });
+    try { Z && Z.previewTone && Z.previewTone(uri); } catch (e) {}
+  }
   const dn = DAYS[st.lang];
 
   const daysText = (a) => {
@@ -173,6 +188,15 @@ export function TimeScreen({ st, set, t, align, dir }) {
 
       {seg === 'alarms' ? (
         <View>
+          <Card>
+            <Row dir={dir}>
+              <View style={{ flexShrink: 1, marginRight: 10 }}>
+                <Text style={{ color: C.gold, fontFamily: SERIF, fontSize: 14, textAlign: align }}>{t('ringtone')}</Text>
+                <Text style={{ color: C.text, fontSize: 16, marginTop: 2, textAlign: align }} numberOfLines={1}>{curTone.uri ? curTone.title : t('toneApp')}</Text>
+              </View>
+              <Btn label={t('toneChange')} kind="ghost" icon="musical-notes" onPress={openTones} />
+            </Row>
+          </Card>
           {alarms.length === 0 ? <Text style={{ color: C.sub, textAlign: 'center', marginVertical: 30 }}>{t('noAlarms')}</Text> : null}
           {alarms.map((a) => (
             <Card key={a.id}>
@@ -213,6 +237,30 @@ export function TimeScreen({ st, set, t, align, dir }) {
           <Btn label={t('newNote')} icon="add" onPress={() => setEn({ id: uid(), title: '', text: '', remindAt: 0, created: Date.now() })} />
         </View>
       )}
+
+      {/* Ringtone tanlash */}
+      <Modal visible={tonesOpen} transparent animationType="slide" statusBarTranslucent navigationBarTranslucent onRequestClose={closeTones}>
+        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.7)', justifyContent: 'flex-end' }}>
+          <View style={{ backgroundColor: C.card, borderTopLeftRadius: 26, borderTopRightRadius: 26, padding: 20, paddingBottom: insets.bottom + 24, borderTopWidth: 1, borderColor: C.goldDark }}>
+            <Title align={align} icon="musical-notes">{t('ringtone')}</Title>
+            <ScrollView style={{ maxHeight: 380 }}>
+              <Pressable onPress={() => pickTone('', '')} style={{ flexDirection: dir, alignItems: 'center', justifyContent: 'space-between', paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: C.line }}>
+                <Text style={{ color: C.gold2, fontFamily: SERIF, fontSize: 17, fontWeight: '700', flexShrink: 1 }}>{t('toneApp')}</Text>
+                {!curTone.uri ? <Ionicons name="checkmark-circle" size={22} color={C.gold} /> : null}
+              </Pressable>
+              <Text style={{ color: C.sub, fontSize: 13, marginTop: 14, marginBottom: 4, textAlign: align }}>{t('toneDevice')}</Text>
+              {tones.length === 0 ? <Text style={{ color: C.sub, textAlign: align, paddingVertical: 10 }}>{t('toneNone')}</Text> : null}
+              {tones.map((x) => (
+                <Pressable key={x.uri} onPress={() => pickTone(x.uri, x.title)} style={{ flexDirection: dir, alignItems: 'center', justifyContent: 'space-between', paddingVertical: 11, borderBottomWidth: 1, borderBottomColor: C.line }}>
+                  <Text style={{ color: C.text, fontSize: 16, flexShrink: 1 }}>{x.title}</Text>
+                  {curTone.uri === x.uri ? <Ionicons name="checkmark-circle" size={22} color={C.gold} /> : null}
+                </Pressable>
+              ))}
+            </ScrollView>
+            <Btn label={t('toneClose')} onPress={closeTones} style={{ marginTop: 16 }} />
+          </View>
+        </View>
+      </Modal>
 
       {/* Uyg'otgich tahrirlash */}
       <Modal visible={!!ea} transparent animationType="slide" statusBarTranslucent navigationBarTranslucent onRequestClose={() => setEa(null)}>

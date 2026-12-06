@@ -87,7 +87,7 @@ function Root() {
   const sig = useMemo(() => {
     if (!st) return '';
     return JSON.stringify([st.enabled, st.mode, st.times, st.intervalMin, st.rStart, st.rEnd, st.rCount, st.quietOn, st.qStart, st.qEnd,
-      st.zikrs, st.lang, st.voiceOn, st.repeat, st.prayerOn, st.prayerSel, st.method, st.hanafi, st.loc, st.alarms, st.notes, tick]);
+      st.zikrs, st.lang, st.voiceOn, st.repeat, st.alarmTone, st.azanOn, st.cueOn, st.prayerOn, st.prayerSel, st.method, st.hanafi, st.loc, st.alarms, st.notes, tick]);
   }, [st, tick]);
 
   useEffect(() => {
@@ -140,8 +140,8 @@ function Root() {
 
   const lang = st ? st.lang : 'uz';
   const t = useCallback((k, v) => tr(lang, k, v), [lang]);
+  if (!st) return <View style={{ flex: 1, backgroundColor: C.bg }} />;
   const splashEl = showSplash ? <Splash key="splash" lang={lang} onDone={() => setShowSplash(false)} /> : null;
-  if (!st) return <View style={{ flex: 1, backgroundColor: C.bg }}>{null}{splashEl}</View>;
 
   const isAr = rtl(lang);
   const align = isAr ? 'right' : 'left';

@@ -79,11 +79,9 @@ export default function Splash({ lang, onDone }) {
           {AYAH}
         </Animated.Text>
 
-        {!isAr ? (
-          <Animated.Text style={{ opacity: a.tr, transform: [{ translateY: trY }], color: C.text, fontFamily: SERIF, fontStyle: 'italic', fontSize: 18, lineHeight: 27, textAlign: 'center', marginTop: 14 }}>
-            {tr(lang, 'splashText')}
-          </Animated.Text>
-        ) : null}
+        <Animated.Text style={{ opacity: a.tr, transform: [{ translateY: trY }], color: C.text, fontFamily: SERIF, fontStyle: 'italic', fontSize: 18, lineHeight: isAr ? 1 : 27, height: isAr ? 1 : undefined, textAlign: 'center', marginTop: isAr ? 0 : 14 }}>
+          {isAr ? ' ' : tr(lang, 'splashText')}
+        </Animated.Text>
 
         <Animated.Text style={{ opacity: a.ref, color: C.goldDark, fontSize: 13, marginTop: 14, textAlign: 'center' }}>
           {tr(lang, 'splashRef')}

@@ -68,6 +68,12 @@ const S = {
     cueVoice: "Ovozli eslatma (qisqa gap)",
     splashText: "Va eslatgin. Albatta, eslatiş möminlarga manfaat berur.",
     splashRef: "Zariyat surasi, 55-oyat",
+    ringtone: "Uyğotgiç ovozi",
+    toneApp: "Azaan (ilova ovozi)",
+    toneChange: "Özgartiriş",
+    toneClose: "Yopiş",
+    toneDevice: "Telefon ovozlari",
+    toneNone: "Ovozlar topilmadi",
   },
   ar: {
     app: 'Eslatma',
@@ -120,6 +126,12 @@ const S = {
     cueVoice: "تذكير صوتي (جملة قصيرة)",
     splashText: "",
     splashRef: "الذاريات: ٥٥",
+    ringtone: "نغمة المنبّه",
+    toneApp: "الأذان (صوت التطبيق)",
+    toneChange: "تغيير",
+    toneClose: "إغلاق",
+    toneDevice: "نغمات الهاتف",
+    toneNone: "لم يتم العثور على نغمات",
   },
   ru: {
     app: 'Eslatma',
@@ -172,6 +184,12 @@ const S = {
     cueVoice: "Голосовое напоминание (фраза)",
     splashText: "И напоминай, ведь напоминание приносит пользу верующим.",
     splashRef: "Сура аз-Зарият, 55",
+    ringtone: "Мелодия будильника",
+    toneApp: "Азан (звук приложения)",
+    toneChange: "Изменить",
+    toneClose: "Закрыть",
+    toneDevice: "Мелодии телефона",
+    toneNone: "Мелодии не найдены",
   },
   en: {
     app: 'Eslatma',
@@ -224,6 +242,12 @@ const S = {
     cueVoice: "Voice reminder (short phrase)",
     splashText: "And remind, for indeed, the reminder benefits the believers.",
     splashRef: "Adh-Dhariyat, 55",
+    ringtone: "Alarm sound",
+    toneApp: "Azaan (app sound)",
+    toneChange: "Change",
+    toneClose: "Close",
+    toneDevice: "Phone sounds",
+    toneNone: "No sounds found",
   },
 };
 
@@ -235,26 +259,15 @@ export function tr(lang, key, vars) {
 
 // Zikr: ar = Arabic text, others = translit + meaning
 export const DZ = {
-  d0: { ar: 'سُبْحَانَ اللَّهِ', uz: 'Subhanallah — Alloh pokdir', ru: 'Субханаллах — Пречист Аллах', en: 'SubhanAllah — Glory be to Allah' },
-  d1: { ar: 'الْحَمْدُ لِلَّهِ', uz: 'Alhamdulillah — Hamd Allohga xosdir', ru: 'Альхамдулиллах — Хвала Аллаху', en: 'Alhamdulillah — Praise be to Allah' },
-  d2: { ar: 'اللَّهُ أَكْبَرُ', uz: 'Allohu akbar — Alloh buyukdir', ru: 'Аллаху акбар — Аллах велик', en: 'Allahu Akbar — Allah is the Greatest' },
-  d3: { ar: 'لَا إِلَهَ إِلَّا اللَّهُ', uz: 'La ilaha illallah — Allohdan başqa iloh yöq', ru: 'Ля иляха илляллах — Нет бога кроме Аллаха', en: 'La ilaha illallah — There is no god but Allah' },
-  d4: { ar: 'أَسْتَغْفِرُ اللَّهَ', uz: 'Astağfirullah — Allohdan mağfirat sörayman', ru: 'Астагфируллах — Прошу прощения у Аллаха', en: 'Astaghfirullah — I seek forgiveness from Allah' },
-  d5: { ar: 'لَا حَوْلَ وَلَا قُوَّةَ إِلَّا بِاللَّهِ', uz: 'La havla va la quvvata illa billah', ru: 'Ля хауля ва ля куввата илля биллях', en: 'La hawla wa la quwwata illa billah' },
-  d6: { ar: 'سُبْحَانَ اللَّهِ وَبِحَمْدِهِ', uz: 'Subhanallohi va bihamdih', ru: 'Субханаллахи ва бихамдихи', en: 'SubhanAllahi wa bihamdihi' },
-  d7: { ar: 'سُبْحَانَ اللَّهِ الْعَظِيمِ', uz: 'Subhanallohil azim', ru: 'Субханаллахиль азым', en: 'SubhanAllahil Azim' },
-  d8: { ar: 'حَسْبُنَا اللَّهُ وَنِعْمَ الْوَكِيلُ', uz: 'Hasbunallohu va ni’mal vakil', ru: 'Хасбуналлаху ва ни‘маль векиль', en: 'Hasbunallahu wa ni‘mal wakil' },
-  d9: { ar: 'اللَّهُمَّ صَلِّ عَلَى مُحَمَّدٍ', uz: 'Allohumma salli ala Muhammad — Salovat', ru: 'Аллахумма салли ‘аля Мухаммад — Салават', en: 'Allahumma salli ala Muhammad — Salawat' },
-  d10: { ar: 'صَلَّى اللَّهُ عَلَيْهِ وَسَلَّمَ', uz: 'Sallallohu alayhi va sallam — Salovat', ru: 'Салляллаху ‘алейхи ва саллям — Салават', en: 'Sallallahu alayhi wa sallam — Salawat' },
-  d11: { ar: 'لَا إِلَهَ إِلَّا أَنْتَ سُبْحَانَكَ إِنِّي كُنْتُ مِنَ الظَّالِمِينَ', uz: 'La ilaha illa anta subhanaka inni kuntu minaz-zolimin', ru: 'Ля иляха илля анта субханака инни кунту миназ-залимин', en: 'La ilaha illa anta subhanaka inni kuntu minaz-zalimin' },
-  d12: { ar: 'رَبِّ اغْفِرْ لِي', uz: 'Rabbiğfir li — Robbim, meni mağfirat qil', ru: 'Рабби-гфир ли — Господи, прости меня', en: 'Rabbighfir li — My Lord, forgive me' },
-  d13: { ar: 'حَسْبِيَ اللَّهُ لَا إِلَهَ إِلَّا هُوَ', uz: 'Hasbiyallohu la ilaha illa huv', ru: 'Хасбияллаху ля иляха илля хуве', en: 'Hasbiyallahu la ilaha illa huwa' },
-  d14: { ar: 'مَا شَاءَ اللَّهُ لَا قُوَّةَ إِلَّا بِاللَّهِ', uz: 'Ma şa Alloh la quvvata illa billah', ru: 'Ма ша Аллах ля куввата илля биллях', en: 'Ma sha Allah la quwwata illa billah' },
-  d15: { ar: 'اللَّهُمَّ أَنْتَ السَّلَامُ وَمِنْكَ السَّلَامُ', uz: 'Allohumma antas-salamu va minkas-salam', ru: 'Аллахумма антас-саляму ва минкас-салям', en: 'Allahumma antas-salamu wa minkas-salam' },
-  d16: { ar: 'رَبَّنَا آتِنَا فِي الدُّنْيَا حَسَنَةً وَفِي الْآخِرَةِ حَسَنَةً وَقِنَا عَذَابَ النَّارِ', uz: 'Rabbana atina fid-dunya hasanatan va fil-axirati hasanatan va qina azaban-nar', ru: 'Раббана атина фид-дунья хасанатан ва филь-ахырати хасанатан ва кына азабан-нар', en: 'Rabbana atina fid-dunya hasanatan wa fil-akhirati hasanatan wa qina adhaban-nar' },
+  d0: { ar: 'سُبْحَانَ اللَّهِ', uz: 'Subhanalloh — Alloh barcha nuqsonlardan pokdir', ru: 'Субханаллах — Аллах свободен от любых недостатков', en: 'SubhanAllah — Allah is free from all imperfections' },
+  d1: { ar: 'الْحَمْدُ لِلَّهِ', uz: 'Alhamdulillah — Allohga hamd/şukr bölsin', ru: 'Альхамдулиллах — Хвала Аллаху', en: 'Alhamdulillah — All praise and thanks be to Allah' },
+  d2: { ar: 'لَا إِلَهَ إِلَّا اللَّهُ', uz: 'La ilaha illalloh — Allohdan özga iloh yöq', ru: 'Ля иляха илляллах — Нет божества, кроме Аллаха', en: 'La ilaha illallah — There is no god but Allah' },
+  d3: { ar: 'اللَّهُ أَكْبَرُ', uz: 'Allohu akbar — Alloh buyukdir', ru: 'Аллаху акбар — Аллах велик', en: 'Allahu Akbar — Allah is the Greatest' },
+  d4: { ar: 'أَسْتَغْفِرُ اللَّهَ', uz: 'Astağfirulloh — Allohdan mağfirat sörayman', ru: 'Астагфируллах — Прошу прощения у Аллаха', en: 'Astaghfirullah — I seek forgiveness from Allah' },
+  d5: { ar: 'سُبْحَانَ اللَّهِ وَبِحَمْدِهِ', uz: 'Subhanallohi va bihamdihi — Allohga hamd aytiş bilan Uni poklayman', ru: 'Субханаллахи ва бихамдихи — Славлю Аллаха, воздавая Ему хвалу', en: 'SubhanAllahi wa bihamdihi — I glorify Allah with His praise' },
+  d6: { ar: 'اللَّهُمَّ صَلِّ وَسَلِّمْ عَلَى نَبِيِّنَا مُحَمَّدٍ', uz: 'Allohumma solli va sallim ala nabiyyina Muhammad — Ey Allohim, Payğambarimiz Muhammadga salovot va salom yölla', ru: 'Аллахумма солли ва саллим ‘аля набиййина Мухаммад — О Аллах, ниспошли благословение и мир нашему Пророку Мухаммаду', en: 'Allahumma salli wa sallim ala nabiyyina Muhammad — O Allah, send blessings and peace upon our Prophet Muhammad' },
 };
 export const DZ_IDS = Object.keys(DZ);
-export const DZ_NEW_IDS = ['d9', 'd10', 'd11', 'd12', 'd13', 'd14', 'd15', 'd16'];
 
 export function zikrText(z, lang) {
   if (z.text) return z.text;

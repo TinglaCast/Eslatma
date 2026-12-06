@@ -435,6 +435,7 @@ import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.media.RingtoneManager
+import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -487,7 +488,7 @@ class ZikrSpeakService : Service(), TextToSpeech.OnInitListener {
         }
         if (o.optString("kind") == "alarm") {
             active++
-            ring()
+            ring(o.optString("tone"))
             handler.postDelayed(ringStop, 60000L)
         }
         val isAzan = o.optBoolean("azan")
@@ -503,7 +504,7 @@ class ZikrSpeakService : Service(), TextToSpeech.OnInitListener {
         }
         val cue = o.optString("cue")
         var cueRes = 0
-        if (cue.isNotBlank() && o.optString("kind") == "zikr") cueRes = resources.getIdentifier(cue, "raw", packageName)
+        if (cue.isNotBlank() && o.optString("kind") != "alarm") cueRes = resources.getIdentifier(cue, "raw", packageName)
         if (wantSpeak) active++
         if (cueRes != 0) {
             active++
@@ -599,22 +600,49 @@ class ZikrSpeakService : Service(), TextToSpeech.OnInitListener {
         }
     }
 
-    private fun ring() {
+    private fun makePlayer(setSource: (MediaPlayer) -> Unit): MediaPlayer? {
         try {
-            var uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-            if (uri == null) uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
             val mp = MediaPlayer()
-            mp.setDataSource(this, uri)
             mp.setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_ALARM)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                     .build()
             )
+            setSource(mp)
             mp.isLooping = true
             mp.prepare()
-            mp.start()
-            player = mp
+            return mp
+        } catch (e: Exception) {
+            return null
+        }
+    }
+
+    private fun ring(tone: String) {
+        try {
+            var mp: MediaPlayer? = null
+            if (tone.isNotBlank()) {
+                mp = makePlayer { it.setDataSource(this, Uri.parse(tone)) }
+            }
+            if (mp == null) {
+                val rid = resources.getIdentifier("azaan", "raw", packageName)
+                if (rid != 0) {
+                    mp = makePlayer {
+                        val afd = resources.openRawResourceFd(rid)
+                        it.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+                        afd.close()
+                    }
+                }
+            }
+            if (mp == null) {
+                val dflt: Uri? = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                    ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+                if (dflt != null) mp = makePlayer { it.setDataSource(this, dflt) }
+            }
+            if (mp != null) {
+                mp.start()
+                player = mp
+            }
         } catch (e: Exception) {
         }
         try {
@@ -671,6 +699,11 @@ FILES.ZikrSpeakerModule = String.raw`package __PKG__
 
 import android.content.Context
 import android.content.Intent
+import android.media.AudioAttributes
+import android.media.MediaPlayer
+import android.media.RingtoneManager
+import android.os.Handler
+import android.os.Looper
 import android.hardware.GeomagneticField
 import android.hardware.Sensor
 import android.hardware.SensorEvent
@@ -794,6 +827,68 @@ class ZikrSpeakerModule(private val rc: ReactApplicationContext) : ReactContextB
 
     @ReactMethod
     fun removeListeners(count: Int) {
+    }
+
+    private var prev: MediaPlayer? = null
+
+    private fun stopPrev() {
+        try { prev?.stop() } catch (e: Exception) {}
+        try { prev?.release() } catch (e: Exception) {}
+        prev = null
+    }
+
+    @ReactMethod
+    fun listRingtones(p: Promise) {
+        try {
+            val rm = RingtoneManager(rc)
+            rm.setType(RingtoneManager.TYPE_ALARM or RingtoneManager.TYPE_RINGTONE)
+            val c = rm.cursor
+            val arr = Arguments.createArray()
+            while (c.moveToNext()) {
+                val m = Arguments.createMap()
+                m.putString("title", c.getString(RingtoneManager.TITLE_COLUMN_INDEX))
+                m.putString("uri", rm.getRingtoneUri(c.position).toString())
+                arr.pushMap(m)
+            }
+            p.resolve(arr)
+        } catch (e: Exception) {
+            p.resolve(Arguments.createArray())
+        }
+    }
+
+    @ReactMethod
+    fun previewTone(uri: String, p: Promise) {
+        try {
+            stopPrev()
+            val mp = MediaPlayer()
+            mp.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ALARM)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+            )
+            if (uri.isBlank()) {
+                val rid = rc.resources.getIdentifier("azaan", "raw", rc.packageName)
+                val afd = rc.resources.openRawResourceFd(rid)
+                mp.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+                afd.close()
+            } else {
+                mp.setDataSource(rc, Uri.parse(uri))
+            }
+            mp.prepare()
+            mp.start()
+            prev = mp
+            Handler(Looper.getMainLooper()).postDelayed({ if (prev === mp) stopPrev() }, 5000L)
+            p.resolve(true)
+        } catch (e: Exception) {
+            p.resolve(false)
+        }
+    }
+
+    @ReactMethod
+    fun stopPreview(p: Promise) {
+        stopPrev()
+        p.resolve(true)
     }
 
     private var midSet = false
@@ -929,7 +1024,7 @@ const withKotlin = (config) =>
       fs.mkdirSync(dir, { recursive: true });
       const rawDir = path.join(cfg.modRequest.platformProjectRoot, 'app', 'src', 'main', 'res', 'raw');
       fs.mkdirSync(rawDir, { recursive: true });
-      for (const n of ['azon', 'zikr_uz', 'zikr_ar', 'zikr_ru', 'zikr_en']) {
+      for (const n of ['azon', 'azaan', 'eslatmalar_uchun_audio', 'zikr_uz', 'zikr_ar', 'zikr_ru', 'zikr_en']) {
         const src = path.join(cfg.modRequest.projectRoot, n + '.mp3');
         if (fs.existsSync(src)) fs.copyFileSync(src, path.join(rawDir, n + '.mp3'));
       }

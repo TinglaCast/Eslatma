@@ -3,7 +3,7 @@ import { NativeModules } from 'react-native';
 import { Coordinates, CalculationMethod, PrayerTimes, Madhab, Qibla, HighLatitudeRule } from 'adhan';
 import * as Location from 'expo-location';
 import { Accelerometer } from 'expo-sensors';
-import { DZ_IDS, DZ_NEW_IDS, DZ, zikrText, speechText, tr } from './i18n';
+import { DZ_IDS, DZ, zikrText, speechText, tr } from './i18n';
 
 export const Z = NativeModules.ZikrSpeaker || null;
 export const KEY = 'eslatma_v3';
@@ -52,12 +52,12 @@ const dayStart = (d) => {
 export const defaultState = () => ({
   enabled: true, mode: 'times', times: ['06:00', '13:00', '21:00'], intervalMin: 60, rStart: '08:00', rEnd: '21:00', rCount: 5,
   quietOn: true, qStart: '23:00', qEnd: '05:00',
-  zikrs: DZ_IDS.map((id) => ({ id, on: true })), zikrVer: 2,
+  zikrs: DZ_IDS.map((id) => ({ id, on: true })), zikrVer: 3,
   lang: 'uz', voiceOn: false, repeat: 1,
   goal: 100, count: 0, daily: { date: todayStr(), n: 0 },
   prayerOn: false, prayerSel: { fajr: true, sunrise: false, dhuhr: true, asr: true, maghrib: true, isha: true },
   method: 'mwl', hanafi: true, loc: { id: 'default', lat: 41.2995, lon: 69.2401, country: 'Özbekiston', city: 'Toshkent' }, stepGoal: 8000,
-  alarms: [], notes: [], azanOn: true, cueOn: true, ramAdj: 0, cycle: 33, rounds: 0, total: 0, haptics: true,
+  alarms: [], notes: [], azanOn: true, cueOn: true, alarmTone: { uri: '', title: '' }, ramAdj: 0, cycle: 33, rounds: 0, total: 0, haptics: true,
 });
 
 export function migrate(raw) {
@@ -65,12 +65,13 @@ export function migrate(raw) {
   const s = { ...d, ...(raw || {}) };
   s.prayerSel = { ...d.prayerSel, ...(s.prayerSel || {}) };
   if (!Array.isArray(s.zikrs)) s.zikrs = d.zikrs;
-  if (!raw || !raw.zikrVer || raw.zikrVer < 2) {
-    DZ_NEW_IDS.forEach((id) => {
-      if (!s.zikrs.some((z) => z.id === id)) s.zikrs.push({ id, on: true });
-    });
-    s.zikrVer = 2;
+  if (!raw || !raw.zikrVer || raw.zikrVer < 3) {
+    const defs = DZ_IDS.map((id) => s.zikrs.find((z) => z.id === id) || { id, on: true });
+    const customs = s.zikrs.filter((z) => z.text);
+    s.zikrs = [...defs, ...customs];
+    s.zikrVer = 3;
   }
+  if (!s.alarmTone || typeof s.alarmTone.uri !== 'string') s.alarmTone = d.alarmTone;
   if (!s.loc || typeof s.loc.lat !== 'number') s.loc = d.loc;
   if (!s.daily || typeof s.daily.n !== 'number') s.daily = d.daily;
   return s;
@@ -284,7 +285,11 @@ export function buildAllItems(st) {
 
   // Yozuvlar
   st.notes.forEach((nt) => {
-    if (nt.remindAt && nt.remindAt > now + 2000) items.push(mk(nt.remindAt, 'note', nt.title || t('note'), nt.text || nt.title || t('note')));
+    if (nt.remindAt && nt.remindAt > now + 2000) {
+      const ni = mk(nt.remindAt, 'note', nt.title || t('note'), nt.text || nt.title || t('note'));
+      ni.cue = 'eslatmalar_uchun_audio';
+      items.push(ni);
+    }
   });
 
   // Uyg'otgich
@@ -292,14 +297,14 @@ export function buildAllItems(st) {
     if (!a.on) return;
     const title = a.label || t('alarm');
     if (!a.days.length) {
-      if (a.at && a.at > now + 1000) items.push(mk(a.at, 'alarm', title, a.time));
+      if (a.at && a.at > now + 1000) { const ai = mk(a.at, 'alarm', title, a.time); ai.tone = (st.alarmTone && st.alarmTone.uri) || ''; items.push(ai); }
     } else {
       for (let d = 0; d < 8; d++) {
         const day = new Date(now + d * 86400000);
         const wd = (day.getDay() + 6) % 7;
         if (!a.days.includes(wd)) continue;
         const tm = atTime(day, a.time).getTime();
-        if (tm > now + 1000) items.push(mk(tm, 'alarm', title, a.time));
+        if (tm > now + 1000) { const ai = mk(tm, 'alarm', title, a.time); ai.tone = (st.alarmTone && st.alarmTone.uri) || ''; items.push(ai); }
       }
     }
   });
