@@ -6,7 +6,7 @@ import * as Haptics from 'expo-haptics';
 import { Ionicons } from '@expo/vector-icons';
 import { C, SERIF, Card, Title, Sw, Chip, Btn, Segmented, TimeInput, NumInput, Field, Row, pickDate, pickTime, useKeyboard, QuoteCard } from './ui';
 import { DAYS, fmtDate, zikrText, LANGS } from './i18n';
-import { Z, todayStr, nextAlarmTime, fmtTime, speechText, readSteps } from './logic';
+import { Z, todayStr, nextAlarmTime, fmtTime, speechText, readSteps, subscribeSteps, startStepLive, stepLiveOn } from './logic';
 
 /* ---------------- TASBEH ---------------- */
 export function TasbehScreen({ st, set, t, align, dir }) {
@@ -150,6 +150,14 @@ export function TimeScreen({ st, set, t, align, dir }) {
     try { Z && Z.stopPreview && Z.stopPreview(); } catch (e) {}
     setTonesOpen(false);
   }
+  async function testNoteSound() {
+    try {
+      const ok = Z && Z.playCue ? await Z.playCue('eslatmalar_uchun_audio') : false;
+      if (!ok) Alert.alert(t('audioMissing'));
+    } catch (e) {
+      Alert.alert(t('audioMissing'));
+    }
+  }
   function pickTone(uri, title) {
     set({ alarmTone: { uri, title } });
     try { Z && Z.previewTone && Z.previewTone(uri); } catch (e) {}
@@ -216,6 +224,7 @@ export function TimeScreen({ st, set, t, align, dir }) {
         </View>
       ) : (
         <View>
+          <Btn label={t('testSound')} kind="ghost" icon="volume-high-outline" onPress={testNoteSound} style={{ marginBottom: 14 }} />
           {notes.length === 0 ? <Text style={{ color: C.sub, textAlign: 'center', marginVertical: 30 }}>{t('noNotes')}</Text> : null}
           {notes.map((n) => {
             const past = n.remindAt && n.remindAt <= Date.now();
@@ -481,28 +490,39 @@ export function StepsScreen({ st, set, t, align, dir }) {
   const [perm, setPerm] = useState(true);
   const PERM = 'android.permission.ACTIVITY_RECOGNITION';
 
+  const liveRef = useRef(0);
+  const lastLoad = useRef(0);
+  const loaded = useRef(false);
+
   async function load() {
     if (!Z || !Z.getSteps) { setInfo({ ok: false, today: 0, yesterday: -1 }); return; }
     try {
       const has = await PermissionsAndroid.check(PERM);
       setPerm(has);
       if (!has) return;
+      if (stepLiveOn() && loaded.current && Date.now() - lastLoad.current < 15000) return;
+      lastLoad.current = Date.now();
+      const v0 = liveRef.current;
       const r = await readSteps(false);
-      if (r) setInfo(r);
+      if (r) { loaded.current = true; setInfo({ ...r, today: r.today + Math.max(0, liveRef.current - v0) }); }
     } catch (e) {}
   }
   async function ask() {
     try {
       const r = await PermissionsAndroid.request(PERM);
-      if (r === 'granted') load();
+      if (r === 'granted') { await startStepLive(); lastLoad.current = 0; load(); }
       else setPerm(false);
     } catch (e) {}
   }
   useEffect(() => {
     load();
     const i = setInterval(load, 4000);
-    const sub = AppState.addEventListener('change', (s) => { if (s === 'active') load(); });
-    return () => { clearInterval(i); sub.remove(); };
+    const sub = AppState.addEventListener('change', (s) => { if (s === 'active') { lastLoad.current = 0; load(); } });
+    const unsub = subscribeSteps((n) => {
+      liveRef.current += n;
+      setInfo((p) => (p && p.ok ? { ...p, today: p.today + n } : p));
+    });
+    return () => { clearInterval(i); sub.remove(); unsub(); };
   }, []);
 
   const goal = st.stepGoal || 8000;

@@ -8,7 +8,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
 import { C, SERIF } from './ui';
 import { tr, rtl, LANGS, LNAME } from './i18n';
-import { KEY, loadState, applyAll, expireAlarms, detectLocation, startWalkDetector, stopWalkDetector, readSteps } from './logic';
+import { KEY, loadState, applyAll, expireAlarms, detectLocation, startWalkDetector, stopWalkDetector, readSteps, startStepLive, stopStepLive } from './logic';
 import { HomeScreen, PrayerScreen } from './screens1';
 import { TasbehScreen, TimeScreen, ZikrScreen, StepsScreen } from './screens2';
 import Splash from './splash';
@@ -109,19 +109,21 @@ function Root() {
         if (await PermissionsAndroid.check(PERM)) await readSteps(first);
       } catch (e) {}
     };
-    const on = () => {
+    const on = async () => {
       startWalkDetector();
-      tickSteps(true);
-      if (!timer) timer = setInterval(() => tickSteps(false), 2000);
+      await tickSteps(true);
+      await startStepLive();
+      if (!timer) timer = setInterval(() => tickSteps(false), 3000);
     };
     const off = async () => {
       if (timer) { clearInterval(timer); timer = null; }
       await tickSteps(false);
+      stopStepLive();
       stopWalkDetector();
     };
     if (AppState.currentState === 'active') on();
     const sub = AppState.addEventListener('change', (s) => { if (s === 'active') on(); else off(); });
-    return () => { sub.remove(); if (timer) clearInterval(timer); stopWalkDetector(); };
+    return () => { sub.remove(); if (timer) clearInterval(timer); stopStepLive(); stopWalkDetector(); };
   }, []);
 
   useEffect(() => {

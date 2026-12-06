@@ -74,6 +74,8 @@ const S = {
     toneClose: "Yopiş",
     toneDevice: "Telefon ovozlari",
     toneNone: "Ovozlar topilmadi",
+    testSound: "Eslatma ovozini sinab köriş",
+    audioMissing: "Audio fayl ilovada topilmadi yoki ijro etilmadi. eslatmalar_uchun_audio.mp3 faylini GitHub'ga yuklab, ilovani qayta quring",
   },
   ar: {
     app: 'Eslatma',
@@ -132,6 +134,8 @@ const S = {
     toneClose: "إغلاق",
     toneDevice: "نغمات الهاتف",
     toneNone: "لم يتم العثور على نغمات",
+    testSound: "تجربة صوت التذكير",
+    audioMissing: "ملف الصوت غير موجود في التطبيق أو تعذّر تشغيله",
   },
   ru: {
     app: 'Eslatma',
@@ -190,6 +194,8 @@ const S = {
     toneClose: "Закрыть",
     toneDevice: "Мелодии телефона",
     toneNone: "Мелодии не найдены",
+    testSound: "Проверить звук напоминания",
+    audioMissing: "Аудиофайл не найден в приложении или не воспроизводится",
   },
   en: {
     app: 'Eslatma',
@@ -248,6 +254,8 @@ const S = {
     toneClose: "Close",
     toneDevice: "Phone sounds",
     toneNone: "No sounds found",
+    testSound: "Test reminder sound",
+    audioMissing: "The audio file is missing from the app or could not be played",
   },
 };
 

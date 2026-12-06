@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { NativeModules } from 'react-native';
+import { NativeModules, NativeEventEmitter } from 'react-native';
 import { Coordinates, CalculationMethod, PrayerTimes, Madhab, Qibla, HighLatitudeRule } from 'adhan';
 import * as Location from 'expo-location';
 import { Accelerometer } from 'expo-sensors';
@@ -338,7 +338,11 @@ function evalWalk(t) {
   for (let i = 1; i < peaks.length; i++) iv.push(peaks[i] - peaks[i - 1]);
   const mn = Math.min(...iv);
   const mx = Math.max(...iv);
-  if (mn >= 330 && mx <= 1100 && mx - mn < 400) W.lastWalk = t;
+  if (mn >= 330 && mx <= 1100 && mx - mn < 400) {
+    const was = t - W.lastWalk < 4000;
+    W.lastWalk = t;
+    if (!was && W.onWalkStart) W.onWalkStart();
+  }
 }
 
 export function startWalkDetector() {
@@ -363,11 +367,67 @@ export function stopWalkDetector() {
 
 export const isWalking = () => Date.now() - W.lastWalk < 4000;
 
+// ---- Har qadamda darrov hisoblash (qadam sensori + yurish tekshiruvi) ----
+const S2 = { sub: null, pend: [], on: false, listeners: new Set() };
+
+export const stepLiveOn = () => S2.on;
+export function subscribeSteps(fn) {
+  S2.listeners.add(fn);
+  return () => S2.listeners.delete(fn);
+}
+
+function acceptSteps(n) {
+  if (n <= 0) return;
+  try { Z.addSteps(n); } catch (e) {}
+  S2.listeners.forEach((f) => { try { f(n); } catch (e) {} });
+}
+
+function flushPend() {
+  const now = Date.now();
+  const k = S2.pend.filter((x) => now - x < 4500).length;
+  S2.pend = [];
+  acceptSteps(k);
+}
+
+export async function startStepLive() {
+  if (S2.sub) return true;
+  if (!Z || !Z.startStepDetector || !Z.addSteps) return false;
+  try {
+    const ok = await Z.startStepDetector();
+    if (!ok) return false;
+    const em = new NativeEventEmitter(Z);
+    W.onWalkStart = () => { if (S2.pend.length) flushPend(); };
+    S2.sub = em.addListener('zikrStep', () => {
+      const now = Date.now();
+      if (isWalking()) {
+        if (S2.pend.length) flushPend();
+        acceptSteps(1);
+      } else {
+        S2.pend.push(now);
+        S2.pend = S2.pend.filter((x) => now - x < 4500);
+      }
+    });
+    S2.on = true;
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+export function stopStepLive() {
+  if (S2.sub) { S2.sub.remove(); S2.sub = null; }
+  S2.on = false;
+  S2.pend = [];
+  W.onWalkStart = null;
+  try { if (Z && Z.stopStepDetector) Z.stopStepDetector(); } catch (e) {}
+}
+
 // first=true: telefon cho‘ntakda/orqa fonda yurgan qadamlar to‘liq qabul qilinadi
 export async function readSteps(first) {
   if (!Z || !Z.getSteps) return null;
   try {
-    return await Z.getSteps(first ? false : !isWalking());
+    const guard = S2.on ? true : (first ? false : !isWalking());
+    return await Z.getSteps(guard);
   } catch (e) {
     return null;
   }

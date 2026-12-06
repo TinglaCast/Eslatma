@@ -336,6 +336,7 @@ object ZikrSteps {
         }, 3000L)
     }
 
+    @Synchronized
     private fun addSteps(ctx: Context, cur: Float, key: String, guard: Boolean): Int {
         val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val lastCur = p.getFloat("last_cur", -1f)
@@ -346,6 +347,13 @@ object ZikrSteps {
         }
         p.edit().putInt("acc_" + key, acc).putFloat("last_cur", cur).putLong("last_t", System.currentTimeMillis()).apply()
         return acc
+    }
+
+    @Synchronized
+    fun addValid(ctx: Context, n: Int) {
+        val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val key = "acc_" + dayKey(0)
+        p.edit().putInt(key, p.getInt(key, 0) + n).apply()
     }
 
     fun read(ctx: Context, cur: Float, guard: Boolean): IntArray {
@@ -891,6 +899,99 @@ class ZikrSpeakerModule(private val rc: ReactApplicationContext) : ReactContextB
         p.resolve(true)
     }
 
+    private var dsm: SensorManager? = null
+    private var dl: SensorEventListener? = null
+
+    @ReactMethod
+    fun startStepDetector(p: Promise) {
+        try {
+            if (dl != null) {
+                p.resolve(true)
+                return
+            }
+            val m = rc.getSystemService(Context.SENSOR_SERVICE) as SensorManager
+            val s = m.getDefaultSensor(Sensor.TYPE_STEP_DETECTOR)
+            if (s == null) {
+                p.resolve(false)
+                return
+            }
+            val l = object : SensorEventListener {
+                override fun onSensorChanged(e: SensorEvent) {
+                    val mp = Arguments.createMap()
+                    mp.putDouble("t", System.currentTimeMillis().toDouble())
+                    try {
+                        rc.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java).emit("zikrStep", mp)
+                    } catch (ex: Exception) {
+                    }
+                }
+
+                override fun onAccuracyChanged(sensor: Sensor?, a: Int) {}
+            }
+            val ok = m.registerListener(l, s, SensorManager.SENSOR_DELAY_FASTEST)
+            if (!ok) {
+                p.resolve(false)
+                return
+            }
+            dsm = m
+            dl = l
+            p.resolve(true)
+        } catch (e: Exception) {
+            p.resolve(false)
+        }
+    }
+
+    @ReactMethod
+    fun stopStepDetector(p: Promise) {
+        try {
+            val m = dsm
+            val l = dl
+            if (m != null && l != null) m.unregisterListener(l)
+        } catch (e: Exception) {
+        }
+        dsm = null
+        dl = null
+        p.resolve(true)
+    }
+
+    @ReactMethod
+    fun addSteps(n: Int, p: Promise) {
+        try {
+            ZikrSteps.addValid(rc, n)
+            p.resolve(true)
+        } catch (e: Exception) {
+            p.resolve(false)
+        }
+    }
+
+    @ReactMethod
+    fun playCue(name: String, p: Promise) {
+        try {
+            val rid = rc.resources.getIdentifier(name, "raw", rc.packageName)
+            if (rid == 0) {
+                p.resolve(false)
+                return
+            }
+            stopPrev()
+            val mp = MediaPlayer()
+            mp.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .build()
+            )
+            val afd = rc.resources.openRawResourceFd(rid)
+            mp.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+            afd.close()
+            mp.prepare()
+            mp.setOnCompletionListener { if (prev === it) stopPrev() }
+            mp.start()
+            prev = mp
+            p.resolve(true)
+        } catch (e: Exception) {
+            p.resolve(false)
+        }
+    }
+
     private var midSet = false
 
     @ReactMethod
@@ -1024,9 +1125,20 @@ const withKotlin = (config) =>
       fs.mkdirSync(dir, { recursive: true });
       const rawDir = path.join(cfg.modRequest.platformProjectRoot, 'app', 'src', 'main', 'res', 'raw');
       fs.mkdirSync(rawDir, { recursive: true });
-      for (const n of ['azon', 'azaan', 'eslatmalar_uchun_audio', 'zikr_uz', 'zikr_ar', 'zikr_ru', 'zikr_en']) {
-        const src = path.join(cfg.modRequest.projectRoot, n + '.mp3');
-        if (fs.existsSync(src)) fs.copyFileSync(src, path.join(rawDir, n + '.mp3'));
+      const wanted = ['azon', 'azaan', 'eslatmalar_uchun_audio', 'zikr_uz', 'zikr_ar', 'zikr_ru', 'zikr_en'];
+      const norm = (f) => f.replace(/\.mp3$/i, '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').replace(/_1$/, '');
+      const done = {};
+      let files = [];
+      try { files = fs.readdirSync(cfg.modRequest.projectRoot); } catch (e) {}
+      // avval aniq nomli fayllar, keyin bo'sh joyli/boshqacha yozilganlar
+      files.sort((x, y) => (/^[a-z0-9_]+\.mp3$/.test(x) ? 0 : 1) - (/^[a-z0-9_]+\.mp3$/.test(y) ? 0 : 1));
+      for (const f of files) {
+        if (!/\.mp3$/i.test(f)) continue;
+        const n = norm(f);
+        if (wanted.includes(n) && !done[n]) {
+          fs.copyFileSync(path.join(cfg.modRequest.projectRoot, f), path.join(rawDir, n + '.mp3'));
+          done[n] = true;
+        }
       }
       for (const name of Object.keys(FILES)) {
         fs.writeFileSync(path.join(dir, name + '.kt'), FILES[name].split('__PKG__').join(pkg));
