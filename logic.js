@@ -57,7 +57,7 @@ export const defaultState = () => ({
   goal: 100, count: 0, daily: { date: todayStr(), n: 0 },
   prayerOn: false, prayerSel: { fajr: true, sunrise: false, dhuhr: true, asr: true, maghrib: true, isha: true },
   method: 'mwl', hanafi: true, loc: { id: 'default', lat: 41.2995, lon: 69.2401, country: 'Özbekiston', city: 'Toshkent' }, stepGoal: 8000,
-  alarms: [], notes: [], azanOn: true, cueOn: true, alarmTone: { uri: '', title: '' }, ramAdj: 0, cycle: 33, rounds: 0, total: 0, haptics: true,
+  alarms: [], notes: [], azanOn: true, azanSound: 1, cueOn: true, alarmTone: { uri: '', title: '' }, ramAdj: 0, cycle: 33, rounds: 0, total: 0, haptics: true,
 });
 
 export function migrate(raw) {
@@ -276,7 +276,7 @@ export function buildAllItems(st) {
         const tm = pt[k].getTime();
         if (tm > now + 5000) {
           const pi = mk(tm, 'prayer', t('p_' + k), t('prayerBody', { name: t('p_' + k) }));
-          if (st.azanOn !== false && k !== 'sunrise') { pi.azan = true; pi.speak = false; }
+          if (st.azanOn !== false && k !== 'sunrise') { pi.azan = true; pi.azanSound = 'azan' + (st.azanSound || 1); pi.speak = false; }
           items.push(pi);
         }
       });
@@ -287,7 +287,7 @@ export function buildAllItems(st) {
   st.notes.forEach((nt) => {
     if (nt.remindAt && nt.remindAt > now + 2000) {
       const ni = mk(nt.remindAt, 'note', nt.title || t('note'), nt.text || nt.title || t('note'));
-      ni.cue = 'eslatmalar_uchun_audio';
+      ni.cue = 'eslatma_' + lang;
       items.push(ni);
     }
   });
@@ -318,6 +318,58 @@ export async function applyAll(st) {
   try {
     await Z.scheduleAll(JSON.stringify(buildAllItems(st)));
   } catch (e) {}
+  pushWidgets(st);
+}
+
+// ---- Bosh ekran vidjetlari uchun ma'lumot ----
+export function buildWidgetData(st) {
+  const lang = st.lang;
+  const t = (k, v) => tr(lang, k, v);
+  const now = Date.now();
+  const prayers = [];
+  for (let d = 0; d < 3; d++) {
+    let pt = null;
+    try { pt = getPrayerTimes(st.loc, new Date(now + d * 86400000), st.method, st.hanafi); } catch (e) {}
+    if (!pt) continue;
+    PRAYERS.forEach((k) => prayers.push({ k, n: t('p_' + k), t: pt[k].getTime() }));
+  }
+  const ri = ramadanInfo(st.ramAdj);
+  const items = [];
+  st.alarms.filter((a) => a.on).forEach((a) => {
+    if (!a.days.length) {
+      if (a.at && a.at > now) items.push({ k: 'a', t: a.at, title: a.label || t('alarm') });
+      return;
+    }
+    let from = now;
+    for (let i = 0; i < 3; i++) {
+      const at = nextAlarmTime(a, from);
+      if (!at) break;
+      items.push({ k: 'a', t: at, title: a.label || t('alarm') });
+      from = at + 1000;
+    }
+  });
+  st.notes.forEach((n) => {
+    if (n.remindAt && n.remindAt > now) items.push({ k: 'n', t: n.remindAt, title: n.title || n.text || t('note') });
+  });
+  items.sort((x, y) => x.t - y.t);
+  return {
+    v: 1,
+    prayers,
+    ram: { start: ri.start.getTime(), has: ri.during || ri.days > 0, leftT: t('ramLeft'), unit: t('ramDays'), dayT: t('ramDay', { n: '{n}' }) },
+    steps: { goal: st.stepGoal || 8000, title: t('tSteps'), today: t('stepsToday'), yest: t('stepsYest') },
+    notes: { title: t('upcoming'), empty: t('noUpcoming'), items: items.slice(0, 5) },
+    nextLabel: t('nextPrayer'),
+    open: t('app'),
+  };
+}
+
+export async function pushWidgets(st) {
+  if (!Z || !Z.updateWidgets) return;
+  try { await Z.updateWidgets(JSON.stringify(buildWidgetData(st))); } catch (e) {}
+}
+
+export function refreshWidgetsNow() {
+  try { if (Z && Z.refreshWidgets) Z.refreshWidgets(); } catch (e) {}
 }
 
 // ---- Yurishni aniqlash (qadam faqat yurganda sanalishi uchun) ----

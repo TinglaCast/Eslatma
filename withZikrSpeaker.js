@@ -365,6 +365,7 @@ object ZikrSteps {
     fun sample(ctx: Context, done: () -> Unit) {
         readCounter(ctx) { cur ->
             if (cur >= 0f) addSteps(ctx, cur, dayKey(0), false)
+            try { ZikrWidgets.refreshAll(ctx) } catch (e: Exception) {}
             scheduleSample(ctx)
             done()
         }
@@ -373,6 +374,7 @@ object ZikrSteps {
     fun midnight(ctx: Context, done: () -> Unit) {
         readCounter(ctx) { cur ->
             if (cur >= 0f) addSteps(ctx, cur, dayKey(-1), false)
+            try { ZikrWidgets.refreshAll(ctx) } catch (e: Exception) {}
             scheduleMidnight(ctx)
             done()
         }
@@ -502,7 +504,9 @@ class ZikrSpeakService : Service(), TextToSpeech.OnInitListener {
         val isAzan = o.optBoolean("azan")
         if (isAzan) {
             active++
-            playRaw(resources.getIdentifier("azon", "raw", packageName)) { release() }
+            var azRes = resources.getIdentifier(o.optString("azanSound", "azon"), "raw", packageName)
+            if (azRes == 0) azRes = resources.getIdentifier("azon", "raw", packageName)
+            playRaw(azRes) { release() }
         }
         val text = o.optString("speech", o.optString("body"))
         val wantSpeak = o.optBoolean("speak") && text.isNotBlank() && !isAzan
@@ -954,6 +958,27 @@ class ZikrSpeakerModule(private val rc: ReactApplicationContext) : ReactContextB
     }
 
     @ReactMethod
+    fun updateWidgets(json: String, p: Promise) {
+        try {
+            ZikrWidgets.save(rc, json)
+            ZikrWidgets.refreshAll(rc)
+            p.resolve(true)
+        } catch (e: Exception) {
+            p.resolve(false)
+        }
+    }
+
+    @ReactMethod
+    fun refreshWidgets(p: Promise) {
+        try {
+            ZikrWidgets.refreshAll(rc)
+            p.resolve(true)
+        } catch (e: Exception) {
+            p.resolve(false)
+        }
+    }
+
+    @ReactMethod
     fun addSteps(n: Int, p: Promise) {
         try {
             ZikrSteps.addValid(rc, n)
@@ -1125,7 +1150,7 @@ const withKotlin = (config) =>
       fs.mkdirSync(dir, { recursive: true });
       const rawDir = path.join(cfg.modRequest.platformProjectRoot, 'app', 'src', 'main', 'res', 'raw');
       fs.mkdirSync(rawDir, { recursive: true });
-      const wanted = ['azon', 'azaan', 'eslatmalar_uchun_audio', 'zikr_uz', 'zikr_ar', 'zikr_ru', 'zikr_en'];
+      const wanted = ['azon', 'azaan', 'azan1', 'azan2', 'azan3', 'azan4', 'eslatmalar_uchun_audio', 'eslatma_uz', 'eslatma_ar', 'eslatma_ru', 'eslatma_en', 'zikr_uz', 'zikr_ar', 'zikr_ru', 'zikr_en'];
       const norm = (f) => f.replace(/\.mp3$/i, '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').replace(/_1$/, '');
       const done = {};
       let files = [];

@@ -8,7 +8,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
 import { C, SERIF } from './ui';
 import { tr, rtl, LANGS, LNAME } from './i18n';
-import { KEY, loadState, applyAll, expireAlarms, detectLocation, startWalkDetector, stopWalkDetector, readSteps, startStepLive, stopStepLive } from './logic';
+import { KEY, loadState, applyAll, expireAlarms, detectLocation, startWalkDetector, stopWalkDetector, readSteps, startStepLive, stopStepLive, refreshWidgetsNow } from './logic';
 import { HomeScreen, PrayerScreen } from './screens1';
 import { TasbehScreen, TimeScreen, ZikrScreen, StepsScreen } from './screens2';
 import Splash from './splash';
@@ -87,7 +87,7 @@ function Root() {
   const sig = useMemo(() => {
     if (!st) return '';
     return JSON.stringify([st.enabled, st.mode, st.times, st.intervalMin, st.rStart, st.rEnd, st.rCount, st.quietOn, st.qStart, st.qEnd,
-      st.zikrs, st.lang, st.voiceOn, st.repeat, st.alarmTone, st.azanOn, st.cueOn, st.prayerOn, st.prayerSel, st.method, st.hanafi, st.loc, st.alarms, st.notes, tick]);
+      st.zikrs, st.lang, st.voiceOn, st.repeat, st.alarmTone, st.azanOn, st.azanSound, st.stepGoal, st.ramAdj, st.cueOn, st.prayerOn, st.prayerSel, st.method, st.hanafi, st.loc, st.alarms, st.notes, tick]);
   }, [st, tick]);
 
   useEffect(() => {
@@ -118,6 +118,7 @@ function Root() {
     const off = async () => {
       if (timer) { clearInterval(timer); timer = null; }
       await tickSteps(false);
+      refreshWidgetsNow();
       stopStepLive();
       stopWalkDetector();
     };

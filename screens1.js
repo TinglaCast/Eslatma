@@ -8,7 +8,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { C, SERIF, Card, Title, Sw, Chip, Btn, Row, QuoteCard } from './ui';
 import { fmtDate } from './i18n';
 import {
-  PRAYERS, getPrayerTimes, fmtTime, nextPrayerInfo, ramadanInfo, qiblaBearing, nextAlarmTime, todayStr, locLabel, detectLocation,
+  PRAYERS, getPrayerTimes, fmtTime, nextPrayerInfo, ramadanInfo, qiblaBearing, nextAlarmTime, todayStr, locLabel, detectLocation, Z,
 } from './logic';
 
 function useTick(ms = 30000) {
@@ -279,6 +279,18 @@ export function PrayerScreen({ st, set, t, align, dir }) {
           <Text style={{ color: C.text, fontSize: 15, flexShrink: 1 }}>{t('azan')}</Text>
           <Sw value={st.azanOn !== false} onValueChange={(v) => set({ azanOn: v })} />
         </Row>
+        {st.azanOn !== false ? (
+          <View style={{ marginTop: 12 }}>
+            <Text style={{ color: C.gold, fontFamily: SERIF, fontSize: 14, marginBottom: 8, textAlign: align }}>{t('azanChoose')}</Text>
+            <View style={chipWrap}>
+              {[1, 2, 3, 4].map((n) => (
+                <Chip key={n} label={t('azanN', { n })} active={(st.azanSound || 1) === n}
+                  onPress={() => { set({ azanSound: n }); try { Z && Z.playCue && Z.playCue('azan' + n); } catch (e) {} }} />
+              ))}
+            </View>
+            <Btn label={t('stop')} kind="ghost" icon="stop" onPress={() => { try { Z && Z.stopPreview && Z.stopPreview(); } catch (e) {} }} style={{ marginTop: 8 }} />
+          </View>
+        ) : null}
         <Text style={{ color: C.gold, fontFamily: SERIF, fontSize: 14, marginTop: 16, marginBottom: 8, textAlign: align }}>{t('method')}</Text>
         <View style={chipWrap}>
           {methods.map((m) => <Chip key={m} label={t('m_' + m)} active={st.method === m} onPress={() => set({ method: m })} />)}

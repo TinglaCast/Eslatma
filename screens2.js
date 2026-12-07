@@ -152,7 +152,7 @@ export function TimeScreen({ st, set, t, align, dir }) {
   }
   async function testNoteSound() {
     try {
-      const ok = Z && Z.playCue ? await Z.playCue('eslatmalar_uchun_audio') : false;
+      const ok = Z && Z.playCue ? await Z.playCue('eslatma_' + st.lang) : false;
       if (!ok) Alert.alert(t('audioMissing'));
     } catch (e) {
       Alert.alert(t('audioMissing'));
