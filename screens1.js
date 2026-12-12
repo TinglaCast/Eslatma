@@ -7,6 +7,8 @@ import * as Haptics from 'expo-haptics';
 import { Ionicons } from '@expo/vector-icons';
 import { C, SERIF, Card, Title, Sw, Chip, Btn, Row, QuoteCard } from './ui';
 import { fmtDate } from './i18n';
+import { HijriCard, HijriCalendar } from './hijri';
+import { AdhkarTiles, AdhkarReader } from './adhkar';
 import {
   PRAYERS, getPrayerTimes, fmtTime, nextPrayerInfo, ramadanInfo, qiblaBearing, nextAlarmTime, todayStr, locLabel, detectLocation, Z,
 } from './logic';
@@ -68,6 +70,8 @@ export function RamadanCard({ st, t, align, dir }) {
 
 export function HomeScreen({ st, set, t, align, dir, goTab }) {
   useTick(30000);
+  const [calOpen, setCalOpen] = useState(false);
+  const [adh, setAdh] = useState(null);
   const np = nextPrayerInfo(st);
   const today = todayStr();
   const n = st.daily.date === today ? st.daily.n : 0;
@@ -76,10 +80,14 @@ export function HomeScreen({ st, set, t, align, dir, goTab }) {
   const alarmTimes = st.alarms.filter((a) => a.on).map((a) => ({ a, at: a.days.length ? nextAlarmTime(a) : a.at })).filter((x) => x.at && x.at > now).sort((x, y) => x.at - y.at);
   const noteTimes = st.notes.filter((x) => x.remindAt && x.remindAt > now).sort((x, y) => x.remindAt - y.remindAt);
   const fmtAt = (ms) => { const d = new Date(ms); return fmtDate(st.lang, d).slice(0, -5) + ', ' + fmtTime(d); };
+  if (adh) return <AdhkarReader kind={adh} st={st} set={set} t={t} align={align} onClose={() => setAdh(null)} />;
+  if (calOpen) return <HijriCalendar st={st} set={set} t={t} align={align} dir={dir} onClose={() => setCalOpen(false)} />;
   return (
     <View>
       <RamadanCard st={st} t={t} align={align} dir={dir} />
       <QuoteCard text={t('account')} />
+      <HijriCard st={st} t={t} align={align} dir={dir} onOpen={() => setCalOpen(true)} />
+      <AdhkarTiles t={t} dir={dir} onOpen={setAdh} />
 
       {np ? (
         <Card>

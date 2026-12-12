@@ -140,6 +140,10 @@ export function TimeScreen({ st, set, t, align, dir }) {
   const insets = useSafeAreaInsets();
   const sheetPad = (kb > 0 ? 0 : insets.bottom) + 24;
   const [tonesOpen, setTonesOpen] = useState(false);
+  useEffect(() => {
+    try { Z && Z.setAlarmVolumeKeys && Z.setAlarmVolumeKeys(true); } catch (e) {}
+    return () => { try { Z && Z.setAlarmVolumeKeys && Z.setAlarmVolumeKeys(false); } catch (e) {} };
+  }, []);
   const [tones, setTones] = useState([]);
   const curTone = st.alarmTone && st.alarmTone.uri ? st.alarmTone : { uri: '', title: '' };
   function openTones() {

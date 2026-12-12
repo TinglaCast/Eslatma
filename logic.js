@@ -57,7 +57,7 @@ export const defaultState = () => ({
   goal: 100, count: 0, daily: { date: todayStr(), n: 0 },
   prayerOn: false, prayerSel: { fajr: true, sunrise: false, dhuhr: true, asr: true, maghrib: true, isha: true },
   method: 'mwl', hanafi: true, loc: { id: 'default', lat: 41.2995, lon: 69.2401, country: 'Özbekiston', city: 'Toshkent' }, stepGoal: 8000,
-  alarms: [], notes: [], azanOn: true, azanSound: 1, cueOn: true, alarmTone: { uri: '', title: '' }, ramAdj: 0, cycle: 33, rounds: 0, total: 0, haptics: true,
+  alarms: [], notes: [], azanOn: true, azanSound: 1, hijriAdj: 0, adhkarFs: 26, cueOn: true, alarmTone: { uri: '', title: '' }, ramAdj: 0, cycle: 33, rounds: 0, total: 0, haptics: true,
 });
 
 export function migrate(raw) {

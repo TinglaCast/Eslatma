@@ -69,7 +69,7 @@ export default function Splash({ lang, onDone }) {
             </Svg>
           </Animated.View>
           <Animated.View style={{ opacity: a.logo, transform: [{ scale: logoScale }] }}>
-            <Image source={require('./adaptive-foreground.png')} style={{ width: 190, height: 190, tintColor: C.gold2 }} resizeMode="contain" />
+            <Image source={require('./adaptive-foreground.png')} style={{ width: 190, height: 190 }} resizeMode="contain" />
           </Animated.View>
         </View>
 

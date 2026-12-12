@@ -712,6 +712,7 @@ FILES.ZikrSpeakerModule = String.raw`package __PKG__
 import android.content.Context
 import android.content.Intent
 import android.media.AudioAttributes
+import android.media.AudioManager
 import android.media.MediaPlayer
 import android.media.RingtoneManager
 import android.os.Handler
@@ -962,6 +963,26 @@ class ZikrSpeakerModule(private val rc: ReactApplicationContext) : ReactContextB
         try {
             ZikrWidgets.save(rc, json)
             ZikrWidgets.refreshAll(rc)
+            p.resolve(true)
+        } catch (e: Exception) {
+            p.resolve(false)
+        }
+    }
+
+    @ReactMethod
+    fun setAlarmVolumeKeys(on: Boolean, p: Promise) {
+        try {
+            val act = rc.currentActivity
+            if (act == null) {
+                p.resolve(false)
+                return
+            }
+            act.runOnUiThread {
+                try {
+                    act.volumeControlStream = if (on) AudioManager.STREAM_ALARM else AudioManager.USE_DEFAULT_STREAM_TYPE
+                } catch (e: Exception) {
+                }
+            }
             p.resolve(true)
         } catch (e: Exception) {
             p.resolve(false)

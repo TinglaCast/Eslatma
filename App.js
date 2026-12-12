@@ -12,6 +12,7 @@ import { KEY, loadState, applyAll, expireAlarms, detectLocation, startWalkDetect
 import { HomeScreen, PrayerScreen } from './screens1';
 import { TasbehScreen, TimeScreen, ZikrScreen, StepsScreen } from './screens2';
 import Splash from './splash';
+import { loadHijriCache, syncHijri } from './hijri';
 
 const TABS = [
   ['home', 'tHome', 'home'],
@@ -125,6 +126,13 @@ function Root() {
     if (AppState.currentState === 'active') on();
     const sub = AppState.addEventListener('change', (s) => { if (s === 'active') on(); else off(); });
     return () => { sub.remove(); if (timer) clearInterval(timer); stopStepLive(); stopWalkDetector(); };
+  }, []);
+
+  useEffect(() => {
+    loadHijriCache().then(() => syncHijri(false));
+    const iv = setInterval(() => { syncHijri(false); }, 30 * 60000);
+    const sub = AppState.addEventListener('change', (s) => { if (s === 'active') syncHijri(false); });
+    return () => { clearInterval(iv); sub.remove(); };
   }, []);
 
   useEffect(() => {
