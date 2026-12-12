@@ -8,11 +8,13 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
 import { C, SERIF } from './ui';
 import { tr, rtl, LANGS, LNAME } from './i18n';
-import { KEY, loadState, applyAll, expireAlarms, detectLocation, startWalkDetector, stopWalkDetector, readSteps, startStepLive, stopStepLive, refreshWidgetsNow } from './logic';
+import { KEY, Z, loadState, applyAll, expireAlarms, detectLocation, startWalkDetector, stopWalkDetector, readSteps, startStepLive, stopStepLive, refreshWidgetsNow } from './logic';
 import { HomeScreen, PrayerScreen } from './screens1';
 import { TasbehScreen, TimeScreen, ZikrScreen, StepsScreen } from './screens2';
 import Splash from './splash';
 import { loadHijriCache, syncHijri } from './hijri';
+import { AboutButton } from './extras';
+import { trackOpen } from './analytics';
 
 const TABS = [
   ['home', 'tHome', 'home'],
@@ -77,6 +79,8 @@ function Root() {
     })();
   }, []);
 
+  const stRef = useRef(null);
+  stRef.current = st;
   const set = useCallback((p) => setSt((prev) => ({ ...prev, ...(typeof p === 'function' ? p(prev) : p) })), []);
 
   useEffect(() => {
@@ -88,7 +92,7 @@ function Root() {
   const sig = useMemo(() => {
     if (!st) return '';
     return JSON.stringify([st.enabled, st.mode, st.times, st.intervalMin, st.rStart, st.rEnd, st.rCount, st.quietOn, st.qStart, st.qEnd,
-      st.zikrs, st.lang, st.voiceOn, st.repeat, st.alarmTone, st.azanOn, st.azanSound, st.stepGoal, st.ramAdj, st.cueOn, st.prayerOn, st.prayerSel, st.method, st.hanafi, st.loc, st.alarms, st.notes, tick]);
+      st.zikrs, st.lang, st.voiceOn, st.repeat, st.alarmTone, st.azanOn, st.azanSound, st.fastOn, st.stepGoal, st.ramAdj, st.cueOn, st.prayerOn, st.prayerSel, st.method, st.hanafi, st.loc, st.alarms, st.notes, tick]);
   }, [st, tick]);
 
   useEffect(() => {
@@ -126,6 +130,23 @@ function Root() {
     if (AppState.currentState === 'active') on();
     const sub = AppState.addEventListener('change', (s) => { if (s === 'active') on(); else off(); });
     return () => { sub.remove(); if (timer) clearInterval(timer); stopStepLive(); stopWalkDetector(); };
+  }, []);
+
+  // Ovoz tugmalari ilova ichida budilnik ovozini boshqaradi (zikr va azon ham shu ovozda chiqadi)
+  useEffect(() => {
+    const keys = () => { try { Z && Z.setAlarmVolumeKeys && Z.setAlarmVolumeKeys(true); } catch (e) {} };
+    keys();
+    const t1 = setTimeout(keys, 1500);
+    const sub = AppState.addEventListener('change', (s) => { if (s === 'active') keys(); });
+    return () => { clearTimeout(t1); sub.remove(); };
+  }, []);
+
+  // Anonim statistika (faqat ilova ochilganini hisoblaydi)
+  useEffect(() => {
+    const go = () => { const s = stRef.current; if (s) trackOpen(s.lang, s.statsOn); };
+    const t1 = setTimeout(go, 4000);
+    const sub = AppState.addEventListener('change', (s) => { if (s === 'active') go(); });
+    return () => { clearTimeout(t1); sub.remove(); };
   }, []);
 
   useEffect(() => {
@@ -167,15 +188,16 @@ function Root() {
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
           <View style={{ flexDirection: 'row', alignItems: 'center' }}>
             <Image source={require('./icon.png')} style={{ width: 36, height: 36, borderRadius: 10 }} />
-            <Text style={{ color: C.gold, fontFamily: SERIF, fontSize: 24, fontWeight: '700', marginLeft: 10 }}>{t('app')}</Text>
+            <Text style={{ color: C.gold, fontFamily: SERIF, fontSize: 22, fontWeight: '700', marginLeft: 8 }}>{t('app')}</Text>
           </View>
           <View style={{ flexDirection: 'row' }}>
             {LANGS.map((l) => (
               <Pressable key={l} onPress={() => set({ lang: l })}
-                style={{ paddingHorizontal: 9, paddingVertical: 6, borderRadius: 10, marginLeft: 5, backgroundColor: l === lang ? C.gold : C.card2, borderWidth: 1, borderColor: l === lang ? C.gold2 : C.line }}>
+                style={{ paddingHorizontal: 7, paddingVertical: 6, borderRadius: 10, marginLeft: 4, backgroundColor: l === lang ? C.gold : C.card2, borderWidth: 1, borderColor: l === lang ? C.gold2 : C.line }}>
                 <Text style={{ color: l === lang ? '#1A1405' : C.sub, fontWeight: '700', fontSize: 12 }}>{LNAME[l]}</Text>
               </Pressable>
             ))}
+            <AboutButton st={st} set={set} t={t} align={align} dir={dir} />
           </View>
         </View>
       </LinearGradient>

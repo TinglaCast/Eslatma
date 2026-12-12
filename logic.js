@@ -57,7 +57,7 @@ export const defaultState = () => ({
   goal: 100, count: 0, daily: { date: todayStr(), n: 0 },
   prayerOn: false, prayerSel: { fajr: true, sunrise: false, dhuhr: true, asr: true, maghrib: true, isha: true },
   method: 'mwl', hanafi: true, loc: { id: 'default', lat: 41.2995, lon: 69.2401, country: 'Özbekiston', city: 'Toshkent' }, stepGoal: 8000,
-  alarms: [], notes: [], azanOn: true, azanSound: 1, hijriAdj: 0, adhkarFs: 26, cueOn: true, alarmTone: { uri: '', title: '' }, ramAdj: 0, cycle: 33, rounds: 0, total: 0, haptics: true,
+  alarms: [], notes: [], azanOn: true, azanSound: 1, hijriAdj: 0, adhkarFs: 26, fastOn: true, statsOn: true, bgDone: false, cueOn: true, alarmTone: { uri: '', title: '' }, ramAdj: 0, cycle: 33, rounds: 0, total: 0, haptics: true,
 });
 
 export function migrate(raw) {
@@ -268,7 +268,7 @@ export function buildAllItems(st) {
 
   // Namoz
   if (st.prayerOn) {
-    for (let d = 0; d < 7; d++) {
+    for (let d = 0; d < 40; d++) {
       const day = new Date(now + d * 86400000);
       const pt = getPrayerTimes(st.loc, day, st.method, st.hanafi);
       PRAYERS.forEach((k) => {
@@ -280,6 +280,19 @@ export function buildAllItems(st) {
           items.push(pi);
         }
       });
+    }
+  }
+
+  // Sunnat rozasi (dushanba va payshanba) — bir kun oldin, shomdan 30 daqiqa keyin
+  if (st.fastOn !== false) {
+    for (let d = 0; d < 40; d++) {
+      const nx = new Date(now + (d + 1) * 86400000).getDay();
+      if (nx !== 1 && nx !== 4) continue;
+      let pt = null;
+      try { pt = getPrayerTimes(st.loc, new Date(now + d * 86400000), st.method, st.hanafi); } catch (e) {}
+      if (!pt) continue;
+      const tm = pt.maghrib.getTime() + 30 * 60000;
+      if (tm > now + 5000) items.push(mk(tm, 'note', t('fastTitle'), t('fastBody', { day: t(nx === 1 ? 'fastMon' : 'fastThu') })));
     }
   }
 
@@ -299,7 +312,7 @@ export function buildAllItems(st) {
     if (!a.days.length) {
       if (a.at && a.at > now + 1000) { const ai = mk(a.at, 'alarm', title, a.time); ai.tone = (st.alarmTone && st.alarmTone.uri) || ''; items.push(ai); }
     } else {
-      for (let d = 0; d < 8; d++) {
+      for (let d = 0; d < 40; d++) {
         const day = new Date(now + d * 86400000);
         const wd = (day.getDay() + 6) % 7;
         if (!a.days.includes(wd)) continue;
@@ -310,7 +323,7 @@ export function buildAllItems(st) {
   });
 
   items.sort((x, y) => x.t - y.t);
-  return items.slice(0, 900);
+  return items.slice(0, 1600);
 }
 
 export async function applyAll(st) {
@@ -327,7 +340,7 @@ export function buildWidgetData(st) {
   const t = (k, v) => tr(lang, k, v);
   const now = Date.now();
   const prayers = [];
-  for (let d = 0; d < 3; d++) {
+  for (let d = 0; d < 14; d++) {
     let pt = null;
     try { pt = getPrayerTimes(st.loc, new Date(now + d * 86400000), st.method, st.hanafi); } catch (e) {}
     if (!pt) continue;

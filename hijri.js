@@ -256,12 +256,17 @@ export function HijriCalendar({ st, set, t, align, dir, onClose }) {
                   <View style={{ flex: 1, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: isToday ? C.gold : 'transparent', borderWidth: isToday ? 0 : 1, borderColor: ci === 4 ? '#3A3118' : 'transparent' }}>
                     <Text style={{ color: isToday ? '#1A1405' : ci === 4 ? C.gold2 : C.text, fontFamily: SERIF, fontSize: 19, fontWeight: '700', lineHeight: 23 }}>{c.hd}</Text>
                     <Text style={{ color: isToday ? '#3A2F0B' : C.sub, fontSize: 9, lineHeight: 11 }}>{gtxt}</Text>
+                    {ci === 0 || ci === 3 ? <View style={{ position: 'absolute', top: 5, right: 6, width: 6, height: 6, borderRadius: 3, backgroundColor: isToday ? '#1A1405' : '#5FD08A' }} /> : null}
                   </View>
                 </View>
               );
             })}
           </View>
         ))}
+        <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 10 }}>
+          <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: '#5FD08A', marginRight: 8 }} />
+          <Text style={{ color: C.sub, fontSize: 12 }}>{t('fastLegend')}</Text>
+        </View>
       </Card>
 
       <Card>

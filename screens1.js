@@ -9,6 +9,7 @@ import { C, SERIF, Card, Title, Sw, Chip, Btn, Row, QuoteCard } from './ui';
 import { fmtDate } from './i18n';
 import { HijriCard, HijriCalendar } from './hijri';
 import { AdhkarTiles, AdhkarReader } from './adhkar';
+import { BgCard } from './extras';
 import {
   PRAYERS, getPrayerTimes, fmtTime, nextPrayerInfo, ramadanInfo, qiblaBearing, nextAlarmTime, todayStr, locLabel, detectLocation, Z,
 } from './logic';
@@ -84,6 +85,7 @@ export function HomeScreen({ st, set, t, align, dir, goTab }) {
   if (calOpen) return <HijriCalendar st={st} set={set} t={t} align={align} dir={dir} onClose={() => setCalOpen(false)} />;
   return (
     <View>
+      <BgCard st={st} set={set} t={t} align={align} />
       <RamadanCard st={st} t={t} align={align} dir={dir} />
       <QuoteCard text={t('account')} />
       <HijriCard st={st} t={t} align={align} dir={dir} onOpen={() => setCalOpen(true)} />
@@ -299,6 +301,13 @@ export function PrayerScreen({ st, set, t, align, dir }) {
             <Btn label={t('stop')} kind="ghost" icon="stop" onPress={() => { try { Z && Z.stopPreview && Z.stopPreview(); } catch (e) {} }} style={{ marginTop: 8 }} />
           </View>
         ) : null}
+        <Row dir={dir} style={{ marginTop: 14 }}>
+          <View style={{ flexShrink: 1, paddingRight: 8 }}>
+            <Text style={{ color: C.text, fontSize: 15, textAlign: align }}>{t('fastSet')}</Text>
+            <Text style={{ color: C.sub, fontSize: 12, marginTop: 2, textAlign: align }}>{t('fastSetSub')}</Text>
+          </View>
+          <Sw value={st.fastOn !== false} onValueChange={(v) => set({ fastOn: v })} />
+        </Row>
         <Text style={{ color: C.gold, fontFamily: SERIF, fontSize: 14, marginTop: 16, marginBottom: 8, textAlign: align }}>{t('method')}</Text>
         <View style={chipWrap}>
           {methods.map((m) => <Chip key={m} label={t('m_' + m)} active={st.method === m} onPress={() => set({ method: m })} />)}

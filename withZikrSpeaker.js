@@ -428,6 +428,10 @@ class ZikrBootReceiver : BroadcastReceiver() {
         } catch (e: Exception) {
         }
         try {
+            ZikrWidgets.refreshAll(ctx)
+        } catch (e: Exception) {
+        }
+        try {
             ZikrSteps.scheduleMidnight(ctx)
             ZikrSteps.scheduleSample(ctx)
         } catch (e: Exception) {
@@ -537,7 +541,7 @@ class ZikrSpeakService : Service(), TextToSpeech.OnInitListener {
             val mp = MediaPlayer()
             mp.setAudioAttributes(
                 AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setUsage(AudioAttributes.USAGE_ALARM)
                     .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
                     .build()
             )
@@ -596,7 +600,7 @@ class ZikrSpeakService : Service(), TextToSpeech.OnInitListener {
         }
         t.setAudioAttributes(
             AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_MEDIA)
+                .setUsage(AudioAttributes.USAGE_ALARM)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                 .build()
         )
@@ -709,6 +713,7 @@ class ZikrSpeakService : Service(), TextToSpeech.OnInitListener {
 
 FILES.ZikrSpeakerModule = String.raw`package __PKG__
 
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.media.AudioAttributes
@@ -990,6 +995,71 @@ class ZikrSpeakerModule(private val rc: ReactApplicationContext) : ReactContextB
     }
 
     @ReactMethod
+    fun isBatteryUnrestricted(p: Promise) {
+        try {
+            val pm = rc.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
+            p.resolve(pm.isIgnoringBatteryOptimizations(rc.packageName))
+        } catch (e: Exception) {
+            p.resolve(false)
+        }
+    }
+
+    private fun openAppDetails() {
+        val i = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + rc.packageName))
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        rc.startActivity(i)
+    }
+
+    @ReactMethod
+    fun openBatterySettings(p: Promise) {
+        try {
+            val i = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            rc.startActivity(i)
+            p.resolve(true)
+        } catch (e: Exception) {
+            try {
+                openAppDetails()
+                p.resolve(true)
+            } catch (e2: Exception) {
+                p.resolve(false)
+            }
+        }
+    }
+
+    @ReactMethod
+    fun openAutostartSettings(p: Promise) {
+        val cands = arrayOf(
+            arrayOf("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity"),
+            arrayOf("com.huawei.systemmanager", "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity"),
+            arrayOf("com.huawei.systemmanager", "com.huawei.systemmanager.optimize.process.ProtectActivity"),
+            arrayOf("com.coloros.safecenter", "com.coloros.safecenter.permission.startup.StartupAppListActivity"),
+            arrayOf("com.oppo.safe", "com.oppo.safe.permission.startup.StartupAppListActivity"),
+            arrayOf("com.vivo.permissionmanager", "com.vivo.permissionmanager.activity.BgStartUpManagerActivity"),
+            arrayOf("com.iqoo.secure", "com.iqoo.secure.ui.phoneoptimize.AddWhiteListActivity"),
+            arrayOf("com.transsion.phonemaster", "com.cyin.himgr.autostart.AutoStartActivity"),
+            arrayOf("com.letv.android.letvsafe", "com.letv.android.letvsafe.AutobootManageActivity"),
+            arrayOf("com.asus.mobilemanager", "com.asus.mobilemanager.powersaver.PowerSaverSettings")
+        )
+        for (c in cands) {
+            try {
+                val i = Intent()
+                i.component = ComponentName(c[0], c[1])
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                rc.startActivity(i)
+                p.resolve(true)
+                return
+            } catch (e: Exception) {
+            }
+        }
+        try {
+            openAppDetails()
+        } catch (e: Exception) {
+        }
+        p.resolve(false)
+    }
+
+    @ReactMethod
     fun refreshWidgets(p: Promise) {
         try {
             ZikrWidgets.refreshAll(rc)
@@ -1021,7 +1091,7 @@ class ZikrSpeakerModule(private val rc: ReactApplicationContext) : ReactContextB
             val mp = MediaPlayer()
             mp.setAudioAttributes(
                 AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setUsage(AudioAttributes.USAGE_ALARM)
                     .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
                     .build()
             )
