@@ -4,8 +4,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 // Google Analytics 4 (anonim statistika)
 // Quyidagi 2 qiymatni o'zingiznikiga almashtiring (qadamlar javobda yozilgan).
 // ============================================================
-const GA_MEASUREMENT_ID = 'G-XXXXXXXXXX';
-const GA_API_SECRET = 'XXXXXXXXXXXXXXXXXXXXXX';
+const GA_MEASUREMENT_ID = 'G-XKGLXTH1M0';
+const GA_API_SECRET = 'iTy4TILZRPGCPcn-UJ3Q-A';
 const APP_VERSION = '2.1.0';
 
 const K_ID = 'ga_client_id_v1';
