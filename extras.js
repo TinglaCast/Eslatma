@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, Pressable, Modal, ScrollView, Linking, AppState } from 'react-native';
+import { View, Text, Pressable, Modal, ScrollView, Linking, AppState, useWindowDimensions } from 'react-native';
 import { C, SERIF, Card, Btn, Row, Sw } from './ui';
 import { Z } from './logic';
 
@@ -40,16 +40,17 @@ export function BgCard({ st, set, t, align, force }) {
 // ---------- "!" tugmasi va Ilova haqida oynasi ----------
 export function AboutButton({ st, set, t, align, dir }) {
   const [open, setOpen] = useState(false);
+  const { height: H } = useWindowDimensions();
   return (
     <View>
-      <Pressable onPress={() => setOpen(true)} hitSlop={8}
-        style={{ width: 28, height: 28, borderRadius: 14, marginLeft: 6, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: C.gold }}>
-        <Text style={{ color: C.gold, fontWeight: '800', fontSize: 16, lineHeight: 19 }}>!</Text>
+      <Pressable onPress={() => setOpen(true)} hitSlop={10}
+        style={{ width: 22, height: 22, borderRadius: 11, marginLeft: 8, alignItems: 'center', justifyContent: 'center', borderWidth: 1.2, borderColor: C.gold }}>
+        <Text style={{ color: C.gold, fontWeight: '700', fontSize: 12, lineHeight: 15 }}>!</Text>
       </Pressable>
-      <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
+      <Modal visible={open} transparent animationType="fade" statusBarTranslucent onRequestClose={() => setOpen(false)}>
         <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.75)', justifyContent: 'center', padding: 16 }}>
-          <View style={{ maxHeight: '90%', backgroundColor: C.card, borderRadius: 22, borderWidth: 1, borderColor: '#5A4A1E', overflow: 'hidden' }}>
-            <ScrollView contentContainerStyle={{ padding: 18 }}>
+          <View style={{ height: Math.round(H * 0.84), backgroundColor: C.card, borderRadius: 22, borderWidth: 1, borderColor: '#5A4A1E', overflow: 'hidden' }}>
+            <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 18, paddingBottom: 28 }}>
               <Text style={{ color: C.gold, fontFamily: SERIF, fontSize: 22, fontWeight: '700', textAlign: align }}>{t('aboutTitle')}</Text>
               <Text style={{ color: C.sub, fontSize: 12, marginTop: 2, textAlign: align }}>{t('app')} · v2.1.0</Text>
               <Text style={{ color: C.text, fontSize: 15, lineHeight: 23, marginTop: 14, textAlign: align }}>{t('aboutText')}</Text>
